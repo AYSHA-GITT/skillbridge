@@ -81,7 +81,9 @@ class SemanticEmbedder:
         self._engine = get_embedding_engine()
 
     def available(self) -> bool:
-        return "semantic" in self._engine.engine_name
+        # Not a substring test on engine_name: the fallback's name says "NOT semantic", so
+        # '"semantic" in name' was always true and a missing model went unnoticed.
+        return self._engine.is_semantic
 
     def embed_text(self, text: str) -> np.ndarray:
         return np.asarray(self._engine.encode(text, normalize=True), dtype=np.float32)

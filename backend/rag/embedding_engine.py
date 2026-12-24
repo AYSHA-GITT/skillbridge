@@ -95,6 +95,12 @@ class EmbeddingEngine:
         return embeddings
 
     @property
+    def is_semantic(self) -> bool:
+        """True only when the pretrained sentence-transformer is producing the vectors."""
+        self._load_model()
+        return self._model is not None and not self._use_fallback
+
+    @property
     def engine_name(self) -> str:
         """Which encoder is actually producing vectors (reported to the UI/admin)."""
         self._load_model()

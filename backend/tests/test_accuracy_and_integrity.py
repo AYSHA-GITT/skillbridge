@@ -261,6 +261,21 @@ class EmbeddingTests(unittest.TestCase):
                                env={**os.environ, "PYTHONHASHSEED": str(seed)}).stdout for seed in (1, 2)}
         self.assertEqual(len(outs), 1, outs)
 
+    def test_missing_minilm_model_is_not_reported_as_semantic(self):
+        # Regression: availability was '"semantic" in engine_name', and the fallback's name
+        # contains "NOT semantic", so without the model the app still chose "minilm" with
+        # MiniLM's threshold over keyword vectors (failed only where the model is not cached).
+        from unittest import mock
+        from rag.embedding_engine import EmbeddingEngine
+        from utils import rag_engine as RE
+        broken = EmbeddingEngine()
+        broken._use_fallback = True
+        self.assertFalse(broken.is_semantic)
+        self.assertIn("semantic", broken.engine_name)  # the wording that fooled the old check
+        with mock.patch("rag.embedding_engine.get_embedding_engine", lambda: broken):
+            self.assertFalse(RE.SemanticEmbedder().available())
+            self.assertEqual(RE._choose_embedder().name, "hash128")
+
 
 class RagRetrievalTests(unittest.TestCase):
     @classmethod
