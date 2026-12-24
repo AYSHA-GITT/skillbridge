@@ -1,8 +1,8 @@
 import os
 import json
 import logging
+from utils.gemini_client import is_timeout, make_client
 from dotenv import load_dotenv
-from google import genai
 
 load_dotenv()
 
@@ -15,7 +15,7 @@ def get_genai_client():
     if client is None:
         api_key = os.getenv("GEMINI_API_KEY")
         if api_key:
-            client = genai.Client(api_key=api_key)
+            client = make_client(api_key)
     return client
 
 
@@ -76,6 +76,8 @@ Example:
                     return questions
             except Exception as e:
                 logging.warning(f"Gemini Question Error with {model_name}: {e}")
+                if is_timeout(e):
+                    break  # a slow or unreachable API would time out again on the next model
 
     # Do NOT fall back to the generic templates: they are trivially answerable
     # (the sensible option is always correct), so storing them would let anyone

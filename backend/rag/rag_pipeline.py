@@ -35,8 +35,8 @@ class RAGPipeline:
         if not api_key:
             return None
         try:
-            from google import genai
-            return genai.Client(api_key=api_key)
+            from utils.gemini_client import make_client
+            return make_client(api_key)
         except Exception as e:
             logger.warning(f"Could not initialize Google GenAI Client: {e}")
             return None
@@ -353,6 +353,9 @@ Paragraph 3: Exact 2-3 step priority action plan to bridge the gap.
                         return resp.text.strip()
                 except Exception as e:
                     logger.warning(f"Gemini RAG synthesis error with {model_name}: {e}")
+                    from utils.gemini_client import is_timeout
+                    if is_timeout(e):
+                        break  # a slow or unreachable API would time out again on the next model
 
         # Deterministic Grounded Fallback
         top_source = retrieved_docs[0].get('source', 'Industry Career Benchmark 2026') if retrieved_docs else 'SkillBridge Benchmark'
@@ -400,6 +403,9 @@ Write 2 crisp, actionable paragraphs:
                         return resp.text.strip()
                 except Exception as e:
                     logger.warning(f"Job match Gemini synthesis error: {e}")
+                    from utils.gemini_client import is_timeout
+                    if is_timeout(e):
+                        break  # a slow or unreachable API would time out again on the next model
 
         matched_str = ", ".join(s.title() for s in matched_skills[:3]) if matched_skills else "general profile background"
         missing_str = ", ".join(s.title() for s in missing_skills[:3]) if missing_skills else "niche toolsets"
@@ -440,6 +446,9 @@ Write a direct 2-paragraph career guidance summary grounded strictly in the prov
                         return resp.text.strip()
                 except Exception as e:
                     logger.warning(f"Skill gap Gemini synthesis error: {e}")
+                    from utils.gemini_client import is_timeout
+                    if is_timeout(e):
+                        break  # a slow or unreachable API would time out again on the next model
 
         missing_str = ", ".join(s.title() for s in missing[:3]) if missing else "specialized domain tools"
         return (

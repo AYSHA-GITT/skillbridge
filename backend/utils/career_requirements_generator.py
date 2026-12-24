@@ -1,8 +1,8 @@
 import os
 import json
 import logging
+from utils.gemini_client import is_timeout, make_client
 from dotenv import load_dotenv
-from google import genai
 
 load_dotenv()
 
@@ -22,7 +22,7 @@ def _get_client():
         api_key = (os.getenv("GEMINI_API_KEY") or "").strip()
         if not api_key:
             return None
-        _client = genai.Client(api_key=api_key)
+        _client = make_client(api_key)
     return _client
 
 
@@ -77,5 +77,7 @@ Return ONLY valid JSON in this exact format:
                 return data
         except Exception as e:
             logging.warning(f"Gemini career requirements error with {model_name}: {e}")
+            if is_timeout(e):
+                break  # a slow or unreachable API would time out again on the next model
 
     return {k: list(v) for k, v in FALLBACK_REQUIREMENTS.items()}

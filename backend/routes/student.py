@@ -568,6 +568,9 @@ Return ONLY valid JSON in this exact format:
                     break
             except Exception as e:
                 current_app.logger.warning(f'Quiz explanation Gemini error ({model_name}): {e}')
+                from utils.gemini_client import is_timeout
+                if is_timeout(e):
+                    break  # a slow or unreachable API would time out again on the next model
 
     # Fallback: short, structured explanation if Gemini is unavailable
     if not explanations:

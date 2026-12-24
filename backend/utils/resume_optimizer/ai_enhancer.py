@@ -36,8 +36,8 @@ def get_genai_client():
     if not api_key:
         return None
     try:
-        from google import genai
-        return genai.Client(api_key=api_key)
+        from utils.gemini_client import make_client
+        return make_client(api_key)
     except Exception as e:
         logging.warning(f"Could not initialize Google GenAI Client: {e}")
         return None
@@ -256,6 +256,9 @@ Respond with ONLY valid JSON with this exact schema:
                     break
             except Exception as e:
                 logging.warning(f"Resume Optimizer Gemini call failed on model {model}: {e}")
+                from utils.gemini_client import is_timeout
+                if is_timeout(e):
+                    break  # a slow or unreachable API would time out again on the next model
 
     # Build final suggestions list combining Gemini or Fallback
     final_suggestions = []

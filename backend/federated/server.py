@@ -23,7 +23,6 @@ import numpy as np
 
 from extensions import db
 from models import FLTrainingRound
-from federated.client import InstitutionClient
 
 CLIP_NORM = float(os.getenv("FL_CLIP_NORM", "1.0"))
 NOISE_MULTIPLIER = float(os.getenv("FL_NOISE_MULTIPLIER", "0.5"))
@@ -73,6 +72,10 @@ def _accuracy(params, X, y) -> float:
 def run_federated_round(app=None):
     last_round = FLTrainingRound.query.order_by(FLTrainingRound.round_number.desc()).first()
     round_number = (last_round.round_number + 1) if last_round else 1
+
+    # Imported here: the client pulls in Flower and scikit-learn, which slowed every
+    # app start although rounds only run when an admin starts one.
+    from federated.client import InstitutionClient
 
     global_params = _load_global()
     clients = [InstitutionClient(str(inst['id']), int(inst['samples'])) for inst in INSTITUTIONS]

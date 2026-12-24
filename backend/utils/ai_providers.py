@@ -64,8 +64,8 @@ class GeminiProvider(AIProvider):
     def _get_client(self):
         if self._client is None and self.api_key:
             try:
-                from google import genai
-                self._client = genai.Client(api_key=self.api_key)
+                from utils.gemini_client import make_client
+                self._client = make_client(self.api_key)
             except Exception as e:
                 logging.warning(f"Could not initialize Gemini Client: {e}")
                 self._client = None
@@ -100,6 +100,9 @@ class GeminiProvider(AIProvider):
             except Exception as e:
                 last_err = e
                 logging.warning(f"Gemini call failed on {m}: {e}")
+                from utils.gemini_client import is_timeout
+                if is_timeout(e):
+                    break  # a slow or unreachable API would time out again on the next model
 
         raise RuntimeError(f"All Gemini models failed: {last_err}")
 
@@ -111,8 +114,12 @@ class OllamaProvider(AIProvider):
     """
 
     def __init__(self, base_url: Optional[str] = None, model: Optional[str] = None):
-        self.base_url = (base_url or os.getenv("OLLAMA_BASE_URL") or "http://localhost:11434").rstrip("/")
+        # 127.0.0.1, not localhost: on Windows "localhost" tries IPv6 first, so a check
+        # against a stopped Ollama waits for two timeouts (about 3 s) instead of one.
+        self.base_url = (base_url or os.getenv("OLLAMA_BASE_URL") or "http://127.0.0.1:11434").rstrip("/")
         self._model = model or os.getenv("OLLAMA_MODEL") or "qwen2.5:latest"
+        self._available: Optional[bool] = None
+        self._checked_at = 0.0
 
     @property
     def provider_name(self) -> str:
@@ -122,13 +129,23 @@ class OllamaProvider(AIProvider):
     def model_name(self) -> str:
         return self._model
 
+    # The check is a network call that waits for its timeout when Ollama is not running.
+    # It used to run on every assistant/interview request and every provider list, so
+    # its result is kept for a minute.
+    AVAILABILITY_TTL_SECONDS = 60.0
+
     def is_available(self) -> bool:
+        now = time.monotonic()
+        if self._available is not None and now - self._checked_at < self.AVAILABILITY_TTL_SECONDS:
+            return self._available
         try:
             req = urllib.request.Request(f"{self.base_url}/api/tags", headers={"User-Agent": "SkillBridge"})
             with urllib.request.urlopen(req, timeout=1.5) as resp:
-                return resp.status == 200
+                available = resp.status == 200
         except Exception:
-            return False
+            available = False
+        self._available, self._checked_at = available, time.monotonic()
+        return available
 
     def generate_text(self, prompt: str, system_instruction: Optional[str] = None) -> Dict[str, Any]:
         url = f"{self.base_url}/api/generate"
@@ -156,6 +173,9 @@ class OllamaProvider(AIProvider):
                     "is_local": True
                 }
         except Exception as e:
+            if isinstance(e, (urllib.error.URLError, ConnectionError, TimeoutError)):
+                # Ollama stopped since the last check: skip it until the next check.
+                self._available, self._checked_at = False, time.monotonic()
             raise RuntimeError(f"Ollama local execution failed: {e}")
 
 

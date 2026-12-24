@@ -80,7 +80,8 @@ class SchedulerLivenessTests(unittest.TestCase):
         self.assertIn("will not happen automatically", st["message"])
 
     def test_worker_loop_records_heartbeat_every_iteration(self):
-        with mock.patch.object(S, "build_providers", lambda: []):
+        # POLL_SECONDS is the real 60 s wait between iterations; the loop is tested, not the wait
+        with mock.patch.object(S, "build_providers", lambda: []), mock.patch.object(SCHED, "POLL_SECONDS", 0):
             SCHED.run_forever(app, owner="worker:loop", max_iterations=2)
         row = db.session.get(SchedulerLease, S.HEARTBEAT_NAME)
         self.assertIsNotNone(row)

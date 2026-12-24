@@ -6,7 +6,7 @@
 [![Gemini](https://img.shields.io/badge/LLM-Google%20Gemini%20Flash-orange.svg?logo=google&logoColor=white)](https://ai.google.dev/)
 [![Federated Learning](https://img.shields.io/badge/Federated%20Learning-Flower%20%7C%20FedAvg%20(simulation)-green.svg)](https://flower.ai/)
 [![CI](https://github.com/AYSHA-GITT/skillbridge/actions/workflows/ci.yml/badge.svg)](https://github.com/AYSHA-GITT/skillbridge/actions/workflows/ci.yml)
-[![Backend tests](https://img.shields.io/badge/Backend%20tests-241%20passing%20(SQLite%20%2B%20PostgreSQL)-brightgreen.svg)](#9-experimental-validation--results)
+[![Backend tests](https://img.shields.io/badge/Backend%20tests-251%20passing%20(SQLite%20%2B%20PostgreSQL)-brightgreen.svg)](#9-experimental-validation--results)
 [![Frontend tests](https://img.shields.io/badge/Frontend%20tests-42%20passing-brightgreen.svg)](#9-experimental-validation--results)
 [![E2E](https://img.shields.io/badge/Live%20E2E%20checks-204%20pass%20%2F%200%20fail-brightgreen.svg)](#9-experimental-validation--results)
 
@@ -28,7 +28,7 @@ The platform also includes:
 - an **illustrative salary estimator** (Ridge regression, evaluated against a mean baseline);
 - a **federated-learning simulation** (FedAvg over four synthetic partitions with update clipping and Gaussian noise; no formal differential-privacy guarantee is claimed).
 
-The system is checked by 241 isolated backend tests (run on both SQLite and PostgreSQL 17 in GitHub Actions CI), 42 frontend tests and a 204-check live end-to-end script. Password reset uses hashed, single-use, rate-limited tokens.
+The system is checked by 251 isolated backend tests (run on both SQLite and PostgreSQL 17 in GitHub Actions CI), 42 frontend tests and a 204-check live end-to-end script. Password reset uses hashed, single-use, rate-limited tokens.
 
 > **Keywords:** Skill Verification, Skill Passport, Explainable Job Matching, Consent-Based Data Sharing, Applicant Tracking Systems, Retrieval-Augmented Generation (RAG), Adaptive Assessment, Federated Learning, Career Informatics, Responsible AI.
 
@@ -370,7 +370,7 @@ Four partitions of **synthetic** data (uniform random features, heuristic label)
 
 | Suite | Command | Scope | Result (2026-11-20) |
 |---|---|---|---|
-| Isolated backend unit/integration tests | `python -m unittest discover -s tests` | Temporary DB, fake job providers, no network: accuracy & integrity, job system, question bank, Skill Passport, Recruiter Portal, verification consistency and requests, roadmap navigation, password-reset security, SQLite locking, PostgreSQL compatibility | **241 passing on SQLite (foreign keys enforced)**; the same suite runs on PostgreSQL 17 in CI (239/239 verified locally before the salary-model fix) |
+| Isolated backend unit/integration tests | `python -m unittest discover -s tests` | Temporary DB, fake job providers, no network: accuracy & integrity, job system, question bank, Skill Passport, Recruiter Portal, verification consistency and requests, roadmap navigation, password-reset security, SQLite locking, PostgreSQL compatibility | **251 passing on SQLite (foreign keys enforced)**; the same suite runs on PostgreSQL 17 in CI (251/251 also verified locally on PostgreSQL 16, 2026-12-24) |
 | Frontend unit tests | `npm test` | Routing and route guards, password-reset page and token handling, next steps / Add to Roadmap / verification-request UI, API error messages (5 suites) | **42 passing** |
 | Production build | `npm ci && npm run build` | Clean install from the lock file | passes |
 | Migrations | `flask db upgrade` twice on an empty PostgreSQL DB + `flask db check` | Idempotency; models match the schema | clean |
@@ -378,7 +378,7 @@ Four partitions of **synthetic** data (uniform random features, heuristic label)
 | Password-reset end-to-end | scripted, real SMTP | Request, email, verify, reset, reuse, expiry, session sign-out | 19/19 |
 | Headless-browser walkthrough | Chrome, scripted | Student and recruiter flows through the real UI, including an application, the employer preview, a verification request and Add to Roadmap | 72/75 (the 3 flags were checker artefacts) |
 
-Growth of the isolated suite across the project: 77 → 87 → 93 → 110 → 162 → 170 → 173 → 182 → 211 → 229 → 239 → 241 tests.
+Growth of the isolated suite across the project: 77 → 87 → 93 → 110 → 162 → 170 → 173 → 182 → 211 → 229 → 239 → 241 → 251 tests.
 
 **Continuous integration** (`.github/workflows/ci.yml`, on every push and pull request to `main`): the backend suite on SQLite and on a PostgreSQL 17 service container, a clean install of the pinned `requirements.txt`, migrations on an empty PostgreSQL database, and the frontend `npm ci`, tests and production build. No secrets are used and nothing is deployed; Gemini is pointed at an unreachable address so tests never call it.
 
@@ -465,8 +465,9 @@ Earlier versions of the project reported figures that the code did not support. 
 | Salary predictions shown as market figures | 24-row illustrative training table | Labelled illustrative, with a disclaimer and an extrapolation flag |
 | "Hashed 128-d embeddings" for the assistant | Measurably worse retrieval | Replaced by MiniLM after a measured comparison |
 | Password reset "worked" without email | The API returned the reset link to whoever asked | Link is only emailed to the account's address; tokens hashed and single-use |
-| Salary estimates described as "Ridge regression" | An empty `ml/models/salary.pkl` (committed with the initial project) made every model load fail silently, so the app always used a fallback heuristic | Model is trained from the CSV at start-up, no pickle; a regression test checks the app answers with Ridge (fixed 2026-11-23) |
+| Salary estimates described as "Ridge regression" | An empty `ml/models/salary.pkl` (committed with the initial project) made every model load fail silently, so the app always used a fallback heuristic | Model is trained from the CSV on first use (once per process), no pickle; a regression test checks the app answers with Ridge (fixed 2026-11-23) |
 | "PostgreSQL supported" | Account deletion and readiness failed on PostgreSQL; tests ran only on SQLite | Fixed; the whole suite now runs on PostgreSQL in CI |
+| AI requests could hang; slow start-up | Gemini calls had no timeout; a stopped Ollama was probed (about 3 s) on every assistant request; scikit-learn, pandas, Gemini and Flower loaded at every start | 20 s Gemini timeout (`GEMINI_TIMEOUT_SECONDS`) then the built-in fallback; Ollama check cached for 60 s; heavy libraries load on first use (warm start 9 s → 2 s). Fixed 2026-12-24 |
 
 ---
 
@@ -530,7 +531,7 @@ skillbridge/
 │   │   ├── verification_requests.py # Recruiter verification requests: rules, completion sync
 │   │   ├── password_reset.py       # Hashed single-use reset tokens, rate limits, email
 │   │   └── rate_limit.py, audit.py, job_alerts.py, badge_checker.py, progress_tracker.py
-│   └── tests/                      # Isolated suite (241 tests, temp DB or PostgreSQL, no network)
+│   └── tests/                      # Isolated suite (251 tests, temp DB or PostgreSQL, no network)
 ├── frontend/
 │   └── src/
 │       ├── pages/                  # 30 student/admin/public pages (incl. Forgot/Reset password)
@@ -578,7 +579,7 @@ npm start                                 # http://localhost:3000
 **Tests**
 ```powershell
 cd backend
-python -m unittest discover -s tests -v   # 241 isolated tests; dev data untouched
+python -m unittest discover -s tests -v   # 251 isolated tests; dev data untouched
 # same suite on PostgreSQL (database name must end in _test):
 #   SKILLBRIDGE_TEST_DATABASE_URL=postgresql://user:pass@localhost/skillbridge_test
 python e2e_check.py                       # live check; needs backend and frontend running

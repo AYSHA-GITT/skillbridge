@@ -14,11 +14,16 @@ any future model change can be compared on the same footing.
 """
 import logging
 import os
-from typing import Any, Dict, cast
+import threading
+from typing import TYPE_CHECKING, Any, Dict, cast
 
 import numpy as np
-import pandas as pd
-from sklearn.linear_model import Ridge
+
+if TYPE_CHECKING:
+    import pandas as pd
+
+# pandas and scikit-learn are imported on first use: together they added about 2 s
+# (much more on a cold disk) to every app start, before any salary was asked for.
 
 FEATURES = ['years_experience', 'skill_count', 'has_ml', 'has_cloud', 'has_backend', 'has_db']
 TARGET = 'avg_salary_lpa'
@@ -37,8 +42,12 @@ class SalaryPredictor:
         self.data_path = os.path.join(os.path.dirname(__file__), '..', 'data', 'salary_data.csv')
         self._initialized = False
         self._evaluation = None
+        # Requests run in threads: without the lock a request arriving while the first one
+        # trains would see _initialized and no model yet, and silently use the fallback.
+        self._lock = threading.Lock()
 
-    def _load_data(self) -> pd.DataFrame:
+    def _load_data(self) -> 'pd.DataFrame':
+        import pandas as pd
         return pd.read_csv(self.data_path)
 
     def train_or_load(self):
@@ -52,18 +61,22 @@ class SalaryPredictor:
         """
         if self._initialized:
             return
-        self._initialized = True
-        try:
-            df = self._load_data()
-            X = np.asarray(df[FEATURES].values, dtype=np.float64)
-            y = np.asarray(df[TARGET].values, dtype=np.float64)
-            model = Ridge(alpha=1.0)
-            model.fit(cast(Any, X), cast(Any, y))
-            self.model = model
-        except Exception:
-            logger.exception('Salary model could not be trained from %s; using the fallback heuristic',
-                             self.data_path)
-            self.model = None
+        with self._lock:
+            if self._initialized:
+                return
+            try:
+                from sklearn.linear_model import Ridge
+                df = self._load_data()
+                X = np.asarray(df[FEATURES].values, dtype=np.float64)
+                y = np.asarray(df[TARGET].values, dtype=np.float64)
+                model = Ridge(alpha=1.0)
+                model.fit(cast(Any, X), cast(Any, y))
+                self.model = model
+            except Exception:
+                logger.exception('Salary model could not be trained from %s; using the fallback heuristic',
+                                 self.data_path)
+                self.model = None
+            self._initialized = True
 
     # ── Evaluation ──────────────────────────────────────────────────────
     def evaluation(self, n_splits: int = 5, n_repeats: int = 10) -> Dict[str, Any]:
@@ -72,7 +85,7 @@ class SalaryPredictor:
             return self._evaluation
         from sklearn.dummy import DummyRegressor
         from sklearn.ensemble import RandomForestRegressor
-        from sklearn.linear_model import LinearRegression
+        from sklearn.linear_model import LinearRegression, Ridge
         from sklearn.model_selection import RepeatedKFold, cross_validate
 
         df = self._load_data()

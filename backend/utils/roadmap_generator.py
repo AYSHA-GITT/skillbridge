@@ -1,7 +1,7 @@
 import os
 import json
 import logging
-from google import genai
+from utils.gemini_client import is_timeout, make_client
 from extensions import db
 from models import RoadmapTemplate
 
@@ -12,7 +12,7 @@ def get_genai_client():
     if client is None:
         api_key = os.getenv("GEMINI_API_KEY")
         if api_key:
-            client = genai.Client(api_key=api_key)
+            client = make_client(api_key)
     return client
 
 DAYS_BY_IMPORTANCE = {
@@ -89,6 +89,8 @@ Return ONLY valid JSON in this exact format:
                 return data
         except Exception as e:
             logging.warning(f"Gemini model {model_name} error: {e}")
+            if is_timeout(e):
+                break  # a slow or unreachable API would time out again on the next model
 
     # If all AI models failed, return curated fallback
     return get_fallback_roadmap(skill_name, num_days)

@@ -52,12 +52,44 @@ app.config["TESTING"] = True
 # Tests log in many times from one client; rate limiting has its own dedicated test.
 app.config["RATELIMIT_ENABLED"] = False
 
+# Full-strength scrypt takes about 0.13 s per password and the suite hashes hundreds of
+# them. Tests only need a valid hash, so they use a cheap one; check_password_hash reads
+# the method from the stored hash, so login and password checks work unchanged.
+import functools as _functools  # noqa: E402
+import models as _models  # noqa: E402
+from werkzeug.security import generate_password_hash as _generate_password_hash  # noqa: E402
+
+_models.generate_password_hash = _functools.partial(_generate_password_hash, method="pbkdf2:sha256:1000")
+
 
 def reset_db():
     with app.app_context():
         db.session.remove()
-        db.drop_all()
-        db.create_all()
+        if IS_POSTGRES:
+            db.drop_all()
+            db.create_all()
+            return
+        # SQLite: emptying the tables is much faster than dropping and recreating ~40
+        # tables with their indexes before every test. Row ids restart at 1 because the
+        # tables use INTEGER PRIMARY KEY without AUTOINCREMENT.
+        try:
+            with db.engine.connect() as conn:
+                # SQLite ignores this pragma inside a transaction, so it gets its own commit
+                conn.exec_driver_sql("PRAGMA foreign_keys=OFF")
+                conn.commit()
+                try:
+                    for table in reversed(db.metadata.sorted_tables):
+                        conn.execute(table.delete())
+                    conn.commit()
+                finally:
+                    conn.rollback()
+                    conn.exec_driver_sql("PRAGMA foreign_keys=ON")
+                    conn.commit()
+        except Exception:
+            # e.g. a test dropped or changed a table: rebuild the schema instead
+            db.session.remove()
+            db.drop_all()
+            db.create_all()
 
 
 def make_student(email, password="password123", role="student", **extra):

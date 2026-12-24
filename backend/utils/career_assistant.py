@@ -12,8 +12,8 @@ def get_genai_client():
         api_key = os.getenv("GEMINI_API_KEY")
         if api_key:
             try:
-                from google import genai
-                client = genai.Client(api_key=api_key)
+                from utils.gemini_client import make_client
+                client = make_client(api_key)
             except Exception as e:
                 logging.warning(f"Could not initialize Google GenAI: {e}")
                 client = None
@@ -193,6 +193,9 @@ INSTRUCTIONS:
                     }
             except Exception as e:
                 logging.warning(f"Assistant LLM call failed on {model_name}: {e}")
+                from utils.gemini_client import is_timeout
+                if is_timeout(e):
+                    break  # a slow or unreachable API would time out again on the next model
 
     # Fallback to deterministic grounded generator
     fallback_text = generate_fallback_answer(profile, question)
