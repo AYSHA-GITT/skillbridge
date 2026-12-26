@@ -1,0 +1,63 @@
+# Verification branch only: extra PostgreSQL 17 checks that ci.yml does not have.
+# Nothing is deployed and no secret is used.
+name: verify-pg17
+
+on:
+  push:
+    branches: [verify/pg17-6e25732]
+
+permissions:
+  contents: read
+
+jobs:
+  postgres17:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+        working-directory: backend
+    services:
+      postgres:
+        image: postgres:17
+        env: { POSTGRES_PASSWORD: ci }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      GEMINI_API_KEY: offline-test-key
+      GOOGLE_GEMINI_BASE_URL: http://127.0.0.1:9
+      SECRET_KEY: ci-only
+      RUN_JOB_SCHEDULER_IN_PROCESS: "0"
+      PYTHONUNBUFFERED: "1"
+      PGPASSWORD: ci
+      PG: postgresql://postgres:ci@127.0.0.1:5432
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Install pinned requirements (CPU-only PyTorch)
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements.txt
+      - name: PostgreSQL version and databases
+        run: |
+          v=$(psql -h 127.0.0.1 -U postgres -tAc "select version()")
+          echo "::notice title=PostgreSQL version::$v"
+          [[ "$v" == "PostgreSQL 17."* ]]
+          for d in verify_migrations verify_workers skillbridge_test; do psql -h 127.0.0.1 -U postgres -c "create database $d"; done
+      - name: Migrations with data, rollback and re-application
+        run: DATABASE_URL=$PG/verify_migrations FLASK_APP=app.py python ../.github/verify/migrations.py
+      - name: Four server processes at once
+        if: ${{ !cancelled() }}
+        run: DATABASE_URL=$PG/verify_workers timeout 600 python ../.github/verify/concurrency.py
+      - name: Complete backend suite, with counts
+        if: ${{ !cancelled() }}
+        run: |
+          code=0
+          SKILLBRIDGE_TEST_DATABASE_URL=$PG/skillbridge_test python -m unittest discover -s tests -v > suite.log 2>&1 || code=$?
+          grep -E "^(FAIL|ERROR):|skipped ['\"]" suite.log || true
+          tail -n 60 suite.log
+          s=$(grep -E "^(Ran |OK|FAILED|FAIL:|ERROR:)|skipped ['\"]" suite.log | head -60 | sed ':a;N;$!ba;s/\n/%0A/g')
+          if [ $code = 0 ]; then echo "::notice title=Backend suite::$s"; else echo "::error title=Backend suite::$s"; fi
+          exit $code

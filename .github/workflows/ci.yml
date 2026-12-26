@@ -6,7 +6,7 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    branches: [main, verify/pg17-6e25732]
   pull_request:
     branches: [main]
   workflow_dispatch:
