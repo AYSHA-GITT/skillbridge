@@ -148,7 +148,7 @@ class RAGPipeline:
         composite_score = round(((top_match_score * 0.4) + (req_coverage * 0.6)) * 100, 1)
 
         # 6. Grounded Gemini synthesis citing retrieved context
-        explanation, explanation_source = self._synthesize_rag_explanation(
+        explanation, explanation_model = self._synthesize_rag_explanation(
             resume_text=resume_snippet,
             career_name=effective_career,
             explicit_skills=sorted(list(explicit_skill_names)),
@@ -177,7 +177,8 @@ class RAGPipeline:
                 for d in retrieved_docs
             ],
             "explanation": explanation,
-            "explanation_source": explanation_source   # 'ai' or 'built_in'
+            "explanation_source": 'ai' if explanation_model else 'built_in',
+            "explanation_model": explanation_model     # e.g. 'gemini-3.5-flash-lite'; None for built-in text
         }
 
     def match_job_rag(
@@ -314,8 +315,8 @@ class RAGPipeline:
         missing_skills: List[str],
         retrieved_docs: List[dict],
         match_score: float
-    ) -> Tuple[str, str]:
-        """Returns (text, 'ai' or 'built_in')."""
+    ) -> Tuple[str, Optional[str]]:
+        """Returns (text, model that wrote it); the model is None for the built-in text."""
         client = self._get_gemini_client()
         context_blocks = []
         for i, doc in enumerate(retrieved_docs[:3], 1):
@@ -349,9 +350,9 @@ Paragraph 3: Exact 2-3 step priority action plan to bridge the gap.
 
         if client:
             from utils.gemini_client import generate_text_within
-            text = generate_text_within(client, ["gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.6-flash"], prompt)
-            if text:
-                return text, 'ai'
+            answer = generate_text_within(client, ["gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.6-flash"], prompt)
+            if answer:
+                return answer
 
         # Deterministic Grounded Fallback
         top_source = retrieved_docs[0].get('source', 'Industry Career Benchmark 2026') if retrieved_docs else 'SkillBridge Benchmark'
@@ -365,7 +366,7 @@ Paragraph 3: Exact 2-3 step priority action plan to bridge the gap.
             f"to demonstrate proven capabilities in {missing_str}. These competencies were not supported by direct textual evidence in the submitted resume.\n\n"
             f"**Action Plan**: Prioritize mastering {missing_skills[0].title() if missing_skills else 'system design'} "
             f"and verify it through the adaptive technical quiz to substantially boost your career readiness profile."
-        ), 'built_in'
+        ), None
 
     def _synthesize_job_match_advice(
         self,

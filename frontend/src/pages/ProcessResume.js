@@ -1,6 +1,11 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import api from '../services/api';
+import SimpleMarkdown from '../components/SimpleMarkdown';
+
+/** 'gemini-3.5-flash-lite' -> 'Gemini 3.5 Flash Lite' */
+const modelLabel = (model) => (model || 'Gemini').replace(/^models\//, '').split('-').filter(Boolean)
+  .map((word) => word[0].toUpperCase() + word.slice(1)).join(' ');
 
 export default function ProcessResume() {
   const { resumeId } = useParams();
@@ -290,11 +295,11 @@ export default function ProcessResume() {
                           <span className="text-[10px] px-2 py-0.5 rounded-full bg-accent-400/10 text-accent-300 border border-accent-400/20 font-mono">
                             {ragAnalysis.explanation_source === 'built_in'
                               ? 'Built-in summary (AI unavailable)'
-                              : 'Gemini 3.6 Flash + RAG'}
+                              : `${modelLabel(ragAnalysis.explanation_model)} + RAG`}
                           </span>
                         </div>
-                        <div className="text-sm text-white/80 leading-relaxed whitespace-pre-line font-sans">
-                          {ragAnalysis.explanation}
+                        <div className="text-sm text-white/80 leading-relaxed font-sans">
+                          <SimpleMarkdown text={ragAnalysis.explanation} />
                         </div>
                       </div>
                     )}

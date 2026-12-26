@@ -7,7 +7,7 @@
 [![Federated Learning](https://img.shields.io/badge/Federated%20Learning-Flower%20%7C%20FedAvg%20(simulation)-green.svg)](https://flower.ai/)
 [![CI](https://github.com/AYSHA-GITT/skillbridge/actions/workflows/ci.yml/badge.svg)](https://github.com/AYSHA-GITT/skillbridge/actions/workflows/ci.yml)
 [![Backend tests](https://img.shields.io/badge/Backend%20tests-337%20passing%2C%202%20skipped%20(SQLite)-brightgreen.svg)](#9-experimental-validation--results)
-[![Frontend tests](https://img.shields.io/badge/Frontend%20tests-70%20passing-brightgreen.svg)](#9-experimental-validation--results)
+[![Frontend tests](https://img.shields.io/badge/Frontend%20tests-79%20passing-brightgreen.svg)](#9-experimental-validation--results)
 [![E2E](https://img.shields.io/badge/Live%20E2E%20checks-204%20pass%20%2F%200%20fail-brightgreen.svg)](#9-experimental-validation--results)
 
 > **SkillBridge turns what a student *claims* on a resume into what they can *show*.** Resume skills stay unverified until the student passes an assessment or a reviewer accepts their evidence. The result is a shareable **Verified Skill Passport**. Students use it to find skill gaps, plan learning, match against live Indian job listings, and apply to verified employers, who see only the parts of the profile the student chose to share.
@@ -28,7 +28,7 @@ The platform also includes:
 - an **illustrative salary estimator** (Ridge regression, evaluated against a mean baseline);
 - a **federated-learning simulation** (FedAvg over four synthetic partitions with update clipping and Gaussian noise; no formal differential-privacy guarantee is claimed).
 
-The system is checked by 339 isolated backend tests (GitHub Actions CI is set up to run them on both SQLite and PostgreSQL 17), 70 frontend tests and a 204-check live end-to-end script. Password reset uses hashed, single-use, rate-limited tokens.
+The system is checked by 339 isolated backend tests (GitHub Actions CI is set up to run them on both SQLite and PostgreSQL 17), 79 frontend tests and a 204-check live end-to-end script. Password reset uses hashed, single-use, rate-limited tokens.
 
 > **Keywords:** Skill Verification, Skill Passport, Explainable Job Matching, Consent-Based Data Sharing, Applicant Tracking Systems, Retrieval-Augmented Generation (RAG), Adaptive Assessment, Federated Learning, Career Informatics, Responsible AI.
 
@@ -371,7 +371,7 @@ Four partitions of **synthetic** data (uniform random features, heuristic label)
 | Suite | Command | Scope | Result (2026-11-20) |
 |---|---|---|---|
 | Isolated backend unit/integration tests | `python -m unittest discover -s tests` | Temporary DB, fake job providers, no network: accuracy & integrity, job system, question bank, Skill Passport, Recruiter Portal, verification consistency and requests, roadmap navigation, password-reset security, SQLite locking, PostgreSQL compatibility, salary presentation | **339 tests: on SQLite (foreign keys enforced) 337 pass and the 2 PostgreSQL-only tests are skipped; on PostgreSQL 16 336 pass and the 3 SQLite-only tests are skipped** (2026-12-26). CI is set up to run the same suite on PostgreSQL 17 |
-| Frontend unit tests | `npm test` | Routing and route guards, password-reset page and token handling, next steps / Add to Roadmap / verification-request UI, roadmap videos, salary screens and career comparison, badges, API error messages (9 suites) | **70 passing** |
+| Frontend unit tests | `npm test` | Routing and route guards, password-reset page and token handling, next steps / Add to Roadmap / verification-request UI, roadmap videos, salary screens and career comparison, badges, API error messages (10 suites) | **79 passing** |
 | Production build | `npm ci && npm run build` | Clean install from the lock file | passes |
 | Migrations | `flask db upgrade` twice on an empty PostgreSQL DB + `flask db check` | Idempotency; models match the schema | clean |
 | Live end-to-end check | `python e2e_check.py` (servers running) | Every feature through the real HTTP API; creates and deletes throw-away accounts | **204 pass, 2 warnings (no Adzuna/Jooble keys), 0 fail** |

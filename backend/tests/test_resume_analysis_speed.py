@@ -56,8 +56,10 @@ class GeminiTimeLimitTests(unittest.TestCase):
         clock = [1000.0]
         client = FakeGemini(clock, **behaviour)
         with mock.patch.object(GC, "_now", lambda: clock[0]):
-            text = GC.generate_text_within(client, self.MODELS, "prompt")
-        return text, client, clock[0] - 1000.0
+            answer = GC.generate_text_within(client, self.MODELS, "prompt")
+        if answer:
+            self.assertEqual(answer[1], models_called(client)[-1])   # the model that really answered
+        return answer and answer[0], client, clock[0] - 1000.0
 
     def test_google_504_is_recognised_as_a_timeout(self):
         self.assertTrue(GC.is_server_timeout(GoogleError(504, "DEADLINE_EXCEEDED")))
@@ -111,7 +113,7 @@ class GeminiTimeLimitTests(unittest.TestCase):
                 self.rfile.read(int(self.headers["Content-Length"]))
                 seen.append(self.headers.get("X-Server-Timeout"))
                 code, body = (504, {"error": {"code": 504, "status": "DEADLINE_EXCEEDED", "message": "Deadline expired"}}) \
-                    if len(seen) == 1 else (200, {"candidates": [{"content": {"role": "model", "parts": [{"text": AI_TEXT}]}}]})
+                    if len(seen) == 1 else (200, {"modelVersion": "b-real-version", "candidates": [{"content": {"role": "model", "parts": [{"text": AI_TEXT}]}}]})
                 data = json.dumps(body).encode()
                 self.send_response(code)
                 self.send_header("Content-Type", "application/json")
@@ -126,8 +128,8 @@ class GeminiTimeLimitTests(unittest.TestCase):
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         with mock.patch.dict(os.environ, {"GOOGLE_GEMINI_BASE_URL": f"http://127.0.0.1:{server.server_port}"}):
-            text = GC.generate_text_within(GC.make_client("test-key"), self.MODELS, "prompt")
-        self.assertEqual(text, AI_TEXT)
+            answer = GC.generate_text_within(GC.make_client("test-key"), self.MODELS, "prompt")
+        self.assertEqual(answer, (AI_TEXT, "b-real-version"))        # as reported by the response
         self.assertEqual(seen, [str(GC.ATTEMPT_SECONDS)] * 2)
 
 
@@ -151,10 +153,13 @@ class ResumeAnalysisEndpointTests(unittest.TestCase):
         self.assertEqual(res.status_code, 200, res.get_json())
         return res.get_json()["rag_analysis"]
 
-    def test_ai_answer_is_labelled_ai(self):
-        clock = [0.0]
-        body = self.analyse(FakeGemini(clock, **{"gemini-3.5-flash": (1, AI_TEXT)}))
-        self.assertEqual((body["explanation"], body["explanation_source"]), (AI_TEXT, "ai"))
+    def test_ai_answer_names_the_model_that_wrote_it(self):
+        slow = (GC.ATTEMPT_SECONDS, GoogleError(504, "DEADLINE_EXCEEDED"))
+        for model, behaviour in (("gemini-3.5-flash", {"gemini-3.5-flash": (1, AI_TEXT)}),
+                                 ("gemini-3.5-flash-lite", {"gemini-3.5-flash": slow, "gemini-3.5-flash-lite": (1, AI_TEXT)})):
+            body = self.analyse(FakeGemini([0.0], **behaviour))
+            self.assertEqual((body["explanation"], body["explanation_source"], body["explanation_model"]),
+                             (AI_TEXT, "ai", model))
 
     def test_built_in_text_is_labelled_and_skills_are_kept(self):
         saved = self.client.post(f"/api/student/extract_skills/{self.rid}").get_json()["skills"]
@@ -162,6 +167,7 @@ class ResumeAnalysisEndpointTests(unittest.TestCase):
                                                   ("gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.6-flash")})):
             body = self.analyse(gemini)
             self.assertEqual(body["explanation_source"], "built_in")
+            self.assertIsNone(body["explanation_model"])
             self.assertIn("Action Plan", body["explanation"])
             self.assertEqual({s["skill_name"] for s in body["explicit_skills"]}, {s["skill_name"] for s in saved})
         with app.app_context():

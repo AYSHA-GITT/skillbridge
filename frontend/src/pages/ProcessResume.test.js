@@ -10,7 +10,7 @@ const skills = [{ id: 1, skill_name: 'python', extraction_confidence: 1 }, { id:
 const analysis = (extra) => ({
   data: { rag_analysis: {
     target_career: 'data analyst', semantic_match_score: 61.4, cosine_similarity: 0.5, explicit_skills: [], missing_skills: ['tableau'],
-    retrieved_sources: [], explanation: 'Grounded text about the student.', explanation_source: 'ai', ...extra,
+    retrieved_sources: [], explanation: 'Grounded text about the student.', explanation_source: 'ai', explanation_model: 'gemini-3.5-flash', ...extra,
   } },
 });
 const text = () => document.body.textContent;
@@ -54,18 +54,37 @@ test('the AI result appears when it is ready', async () => {
   expect(screen.getByText('python')).toBeTruthy();
   openAnalysis();
   expect(text()).toContain('Grounded text about the student.');
-  expect(text()).toContain('Gemini 3.6 Flash + RAG');
+  expect(text()).toContain('Gemini 3.5 Flash + RAG');
   expect(text()).not.toMatch(/built-in/i);
+});
+
+test('a Flash Lite answer is not labelled as Flash', async () => {
+  show();
+  await screen.findByText('python');
+  await act(async () => ai[0].resolve(analysis({ explanation_model: 'gemini-3.5-flash-lite' })));
+  openAnalysis();
+  expect(screen.getByText('Gemini 3.5 Flash Lite + RAG')).toBeTruthy();
+});
+
+test('Markdown in the AI answer is formatted', async () => {
+  show();
+  await screen.findByText('python');
+  await act(async () => ai[0].resolve(analysis({ explanation: '### Plan\nStrong in **power bi**.\n* Learn Tableau' })));
+  openAnalysis();
+  expect(screen.getByText('power bi').tagName).toBe('STRONG');
+  expect(screen.getByText('Plan').tagName).toBe('H5');
+  expect(screen.getByText('Learn Tableau').tagName).toBe('LI');
+  expect(text()).not.toMatch(/\*\*|###/);
 });
 
 test('built-in text is not presented as a Gemini answer', async () => {
   show();
   await screen.findByText('python');
-  await act(async () => ai[0].resolve(analysis({ explanation_source: 'built_in' })));
+  await act(async () => ai[0].resolve(analysis({ explanation_source: 'built_in', explanation_model: null })));
   openAnalysis();
   expect(text()).toContain('Grounded text about the student.');
   expect(text()).toMatch(/Built-in summary/);
-  expect(text()).not.toMatch(/Gemini 3.6 Flash/);
+  expect(text()).not.toMatch(/Gemini \d/);
 });
 
 test('an AI failure keeps the skills and can be retried', async () => {

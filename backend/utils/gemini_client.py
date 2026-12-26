@@ -109,8 +109,9 @@ def _now() -> float:
     return time.monotonic()
 
 
-def generate_text_within(client, models: Iterable[str], prompt: str, min_chars: int = 30) -> Optional[str]:
-    """The first usable answer, or None once ANALYSIS_BUDGET_SECONDS cannot fit another attempt.
+def generate_text_within(client, models: Iterable[str], prompt: str,
+                         min_chars: int = 30) -> Optional[Tuple[str, str]]:
+    """(answer, name of the model that wrote it), or None once ANALYSIS_BUDGET_SECONDS cannot fit another attempt.
 
     A model that is too slow is followed by the next one only if enough time is left; if
     Google does not reply at all, the other models are not tried."""
@@ -129,7 +130,8 @@ def generate_text_within(client, models: Iterable[str], prompt: str, min_chars: 
                 model=model, contents=prompt, config=types.GenerateContentConfig(http_options=options))
             text = (resp.text or "").strip()
             if len(text) > min_chars:
-                return text
+                answered_by = getattr(resp, "model_version", None)   # an alias reports its real model
+                return text, (answered_by if isinstance(answered_by, str) and answered_by else model)
         except Exception as e:
             logger.warning("Gemini %s with %s: %s", "timeout" if is_server_timeout(e) or is_timeout(e) else "error",
                            model, e)
