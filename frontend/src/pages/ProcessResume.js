@@ -9,9 +9,25 @@ export default function ProcessResume() {
   const [stage, setStage] = useState('parsing'); // parsing | extracting | done | error
   const [skills, setSkills] = useState([]);
   const [ragAnalysis, setRagAnalysis] = useState(null);
+  const [ragStatus, setRagStatus] = useState('loading'); // loading | done | error
   const [activeTab, setActiveTab] = useState('skills'); // skills | rag
   const [error, setError] = useState('');
   const executingRef = useRef(false);
+
+  // Runs after the skills are on screen: it can take many seconds and may fail on its own.
+  const runAnalysis = useCallback(async () => {
+    setRagAnalysis(null);
+    setRagStatus('loading');
+    try {
+      const ragRes = await api.post(`/student/rag/analyze_resume/${resumeId}`);
+      if (!ragRes.data?.rag_analysis) throw new Error('No analysis returned');
+      setRagAnalysis(ragRes.data.rag_analysis);
+      setRagStatus('done');
+    } catch (ragErr) {
+      console.warn('RAG analysis fallback notice:', ragErr);
+      setRagStatus('error');
+    }
+  }, [resumeId]);
 
   const runPipeline = useCallback(async () => {
     if (executingRef.current) return;
@@ -25,25 +41,15 @@ export default function ProcessResume() {
       setStage('extracting');
       const res = await api.post(`/student/extract_skills/${resumeId}`);
       setSkills(res.data.skills || []);
-
-      // Run RAG Semantic Retrieval & Grounding
-      try {
-        const ragRes = await api.post(`/student/rag/analyze_resume/${resumeId}`);
-        if (ragRes.data?.rag_analysis) {
-          setRagAnalysis(ragRes.data.rag_analysis);
-        }
-      } catch (ragErr) {
-        console.warn('RAG analysis fallback notice:', ragErr);
-      }
-
       setStage('done');
+      runAnalysis(); // not awaited: the student does not have to wait for it
     } catch (err) {
       setError(err.response?.data?.error || 'Something went wrong while processing your resume');
       setStage('error');
     } finally {
       executingRef.current = false;
     }
-  }, [resumeId]);
+  }, [resumeId, runAnalysis]);
 
   useEffect(() => {
     runPipeline();
@@ -152,6 +158,21 @@ export default function ProcessResume() {
                 </button>
               </div>
             </div>
+
+            {ragStatus === 'loading' && (
+              <div role="status" className="mb-6 px-4 py-3 rounded-xl bg-accent-400/10 border border-accent-400/20 text-accent-300 text-xs flex items-center gap-3">
+                <span className="w-4 h-4 flex-shrink-0 border-2 border-accent-400/30 border-t-accent-400 rounded-full animate-spin" />
+                <span>Your skills are ready. The AI career analysis is still running and will appear under RAG Intelligence.</span>
+              </div>
+            )}
+            {ragStatus === 'error' && (
+              <div role="alert" className="mb-6 px-4 py-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-300 text-xs flex items-center justify-between gap-3">
+                <span>The AI career analysis could not be completed. Your skills are saved.</span>
+                <button type="button" onClick={runAnalysis} className="font-semibold underline flex-shrink-0">
+                  Try again
+                </button>
+              </div>
+            )}
 
             {/* TAB 1: DETECTED SKILLS (NLP) */}
             {activeTab === 'skills' && (
@@ -267,7 +288,9 @@ export default function ProcessResume() {
                             Grounded Career Synthesis
                           </span>
                           <span className="text-[10px] px-2 py-0.5 rounded-full bg-accent-400/10 text-accent-300 border border-accent-400/20 font-mono">
-                            Gemini 3.6 Flash + RAG
+                            {ragAnalysis.explanation_source === 'built_in'
+                              ? 'Built-in summary (AI unavailable)'
+                              : 'Gemini 3.6 Flash + RAG'}
                           </span>
                         </div>
                         <div className="text-sm text-white/80 leading-relaxed whitespace-pre-line font-sans">
@@ -298,7 +321,11 @@ export default function ProcessResume() {
                   </>
                 ) : (
                   <div className="py-8 text-center text-white/40">
-                    <p className="text-sm">RAG semantic analysis is computing...</p>
+                    <p className="text-sm">
+                      {ragStatus === 'error'
+                        ? 'No AI analysis to show yet.'
+                        : 'RAG semantic analysis is computing...'}
+                    </p>
                   </div>
                 )}
               </div>

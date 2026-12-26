@@ -41,7 +41,12 @@ class EmbeddingEngine:
             try:
                 from sentence_transformers import SentenceTransformer
                 logger.info(f"Loading SentenceTransformer model '{self.model_name}'...")
-                self._model = SentenceTransformer(self.model_name)
+                try:
+                    # Already on disk: skips about 5 s of online checks for a newer copy
+                    self._model = SentenceTransformer(self.model_name, local_files_only=True)
+                except Exception as e:
+                    logger.info(f"'{self.model_name}' is not usable from disk ({type(e).__name__}); fetching it online.")
+                    self._model = SentenceTransformer(self.model_name)
                 dim = self._model.get_embedding_dimension()
                 if dim is not None:
                     self._dim = dim

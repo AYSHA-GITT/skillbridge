@@ -1,7 +1,7 @@
 import os
 import logging
 import json
-from typing import Optional, List, Dict, Any
+from typing import Optional, List, Dict, Any, Tuple
 from .knowledge_manager import get_knowledge_manager
 from .embedding_engine import get_embedding_engine
 try:
@@ -148,7 +148,7 @@ class RAGPipeline:
         composite_score = round(((top_match_score * 0.4) + (req_coverage * 0.6)) * 100, 1)
 
         # 6. Grounded Gemini synthesis citing retrieved context
-        explanation = self._synthesize_rag_explanation(
+        explanation, explanation_source = self._synthesize_rag_explanation(
             resume_text=resume_snippet,
             career_name=effective_career,
             explicit_skills=sorted(list(explicit_skill_names)),
@@ -176,7 +176,8 @@ class RAGPipeline:
                 }
                 for d in retrieved_docs
             ],
-            "explanation": explanation
+            "explanation": explanation,
+            "explanation_source": explanation_source   # 'ai' or 'built_in'
         }
 
     def match_job_rag(
@@ -313,7 +314,8 @@ class RAGPipeline:
         missing_skills: List[str],
         retrieved_docs: List[dict],
         match_score: float
-    ) -> str:
+    ) -> Tuple[str, str]:
+        """Returns (text, 'ai' or 'built_in')."""
         client = self._get_gemini_client()
         context_blocks = []
         for i, doc in enumerate(retrieved_docs[:3], 1):
@@ -346,16 +348,10 @@ Paragraph 3: Exact 2-3 step priority action plan to bridge the gap.
 """
 
         if client:
-            for model_name in ["gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.6-flash"]:
-                try:
-                    resp = client.models.generate_content(model=model_name, contents=prompt)
-                    if resp.text and len(resp.text.strip()) > 30:
-                        return resp.text.strip()
-                except Exception as e:
-                    logger.warning(f"Gemini RAG synthesis error with {model_name}: {e}")
-                    from utils.gemini_client import is_timeout
-                    if is_timeout(e):
-                        break  # a slow or unreachable API would time out again on the next model
+            from utils.gemini_client import generate_text_within
+            text = generate_text_within(client, ["gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.6-flash"], prompt)
+            if text:
+                return text, 'ai'
 
         # Deterministic Grounded Fallback
         top_source = retrieved_docs[0].get('source', 'Industry Career Benchmark 2026') if retrieved_docs else 'SkillBridge Benchmark'
@@ -369,7 +365,7 @@ Paragraph 3: Exact 2-3 step priority action plan to bridge the gap.
             f"to demonstrate proven capabilities in {missing_str}. These competencies were not supported by direct textual evidence in the submitted resume.\n\n"
             f"**Action Plan**: Prioritize mastering {missing_skills[0].title() if missing_skills else 'system design'} "
             f"and verify it through the adaptive technical quiz to substantially boost your career readiness profile."
-        )
+        ), 'built_in'
 
     def _synthesize_job_match_advice(
         self,

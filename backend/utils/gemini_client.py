@@ -38,6 +38,11 @@ SERVER_ERROR_BLOCK_SECONDS = 30.0
 NETWORK_BLOCK_SECONDS = 60.0
 NETWORK_FAILURES_TO_OPEN = 2     # one slow answer is not an outage
 
+# generate_text_within(): limits for one answer, across all the models tried
+ANALYSIS_BUDGET_SECONDS = 25
+ATTEMPT_SECONDS = 13                 # leaves enough time for a second model
+MIN_SERVER_DEADLINE_SECONDS = 10     # with less time left, no further model is tried
+
 _ALL = "*"
 _lock = threading.Lock()
 _blocked: Dict[str, Tuple[float, str]] = {}    # model (or "*") -> (monotonic deadline, reason)
@@ -92,6 +97,45 @@ def is_timeout(exc: BaseException) -> bool:
     """True if exc (or an exception it wraps) is a request timeout."""
     import httpx
     return _wraps(exc, (httpx.TimeoutException, TimeoutError))
+
+
+def is_server_timeout(exc: BaseException) -> bool:
+    """True if Google itself gave up (504 DEADLINE_EXCEEDED). google-genai sends our timeout
+    to the server too, so a slow model normally ends this way and not as is_timeout()."""
+    return getattr(exc, "code", None) == 504 or "DEADLINE_EXCEEDED" in str(exc)
+
+
+def _now() -> float:
+    return time.monotonic()
+
+
+def generate_text_within(client, models: Iterable[str], prompt: str, min_chars: int = 30) -> Optional[str]:
+    """The first usable answer, or None once ANALYSIS_BUDGET_SECONDS cannot fit another attempt.
+
+    A model that is too slow is followed by the next one only if enough time is left; if
+    Google does not reply at all, the other models are not tried."""
+    from google.genai import types
+    deadline = _now() + ANALYSIS_BUDGET_SECONDS
+    for model in models:
+        server_limit = min(ATTEMPT_SECONDS, int(deadline - _now() - 1))
+        if server_limit < MIN_SERVER_DEADLINE_SECONDS:
+            logger.warning("Gemini time limit of %ds reached; using the built-in text", ANALYSIS_BUDGET_SECONDS)
+            break
+        # One second more than the server, so that its answer (or its 504) can still arrive
+        options = types.HttpOptions(timeout=int(min(server_limit + 1, timeout_seconds()) * 1000),
+                                    headers={"X-Server-Timeout": str(server_limit)})
+        try:
+            resp = client.models.generate_content(
+                model=model, contents=prompt, config=types.GenerateContentConfig(http_options=options))
+            text = (resp.text or "").strip()
+            if len(text) > min_chars:
+                return text
+        except Exception as e:
+            logger.warning("Gemini %s with %s: %s", "timeout" if is_server_timeout(e) or is_timeout(e) else "error",
+                           model, e)
+            if is_timeout(e) and not is_server_timeout(e):
+                break
+    return None
 
 
 def _wraps(exc: Optional[BaseException], kinds) -> bool:
