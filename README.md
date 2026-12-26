@@ -6,8 +6,8 @@
 [![Gemini](https://img.shields.io/badge/LLM-Google%20Gemini%20Flash-orange.svg?logo=google&logoColor=white)](https://ai.google.dev/)
 [![Federated Learning](https://img.shields.io/badge/Federated%20Learning-Flower%20%7C%20FedAvg%20(simulation)-green.svg)](https://flower.ai/)
 [![CI](https://github.com/AYSHA-GITT/skillbridge/actions/workflows/ci.yml/badge.svg)](https://github.com/AYSHA-GITT/skillbridge/actions/workflows/ci.yml)
-[![Backend tests](https://img.shields.io/badge/Backend%20tests-337%20passing%2C%202%20skipped%20(SQLite)-brightgreen.svg)](#9-experimental-validation--results)
-[![Frontend tests](https://img.shields.io/badge/Frontend%20tests-79%20passing-brightgreen.svg)](#9-experimental-validation--results)
+[![Backend tests](https://img.shields.io/badge/Backend%20tests-351%20passing%2C%202%20skipped%20(SQLite)-brightgreen.svg)](#9-experimental-validation--results)
+[![Frontend tests](https://img.shields.io/badge/Frontend%20tests-94%20passing-brightgreen.svg)](#9-experimental-validation--results)
 [![E2E](https://img.shields.io/badge/Live%20E2E%20checks-204%20pass%20%2F%200%20fail-brightgreen.svg)](#9-experimental-validation--results)
 
 > **SkillBridge turns what a student *claims* on a resume into what they can *show*.** Resume skills stay unverified until the student passes an assessment or a reviewer accepts their evidence. The result is a shareable **Verified Skill Passport**. Students use it to find skill gaps, plan learning, match against live Indian job listings, and apply to verified employers, who see only the parts of the profile the student chose to share.
@@ -28,7 +28,7 @@ The platform also includes:
 - an **illustrative salary estimator** (Ridge regression, evaluated against a mean baseline);
 - a **federated-learning simulation** (FedAvg over four synthetic partitions with update clipping and Gaussian noise; no formal differential-privacy guarantee is claimed).
 
-The system is checked by 339 isolated backend tests (GitHub Actions CI is set up to run them on both SQLite and PostgreSQL 17), 79 frontend tests and a 204-check live end-to-end script. Password reset uses hashed, single-use, rate-limited tokens.
+The system is checked by 353 isolated backend tests (GitHub Actions CI is set up to run them on both SQLite and PostgreSQL 17), 94 frontend tests and a 204-check live end-to-end script. Password reset uses hashed, single-use, rate-limited tokens.
 
 > **Keywords:** Skill Verification, Skill Passport, Explainable Job Matching, Consent-Based Data Sharing, Applicant Tracking Systems, Retrieval-Augmented Generation (RAG), Adaptive Assessment, Federated Learning, Career Informatics, Responsible AI.
 
@@ -141,6 +141,8 @@ This score treats every claim as equally true, so it rewards keyword stuffing an
 - **Account**: profile and photo, password change, secure email-based password reset with clear messages for expired or used links, data export, permanent deletion (including resume and evidence files).
 
 ### 🏢 Recruiters
+- **Dashboard**: company overview, hiring insights (published and draft jobs, applications, shortlisted candidates, open verification requests), pipeline counts, recent hiring activity and shortcuts, all computed from the organisation's own records. A candidate's name disappears from the activity list once they stop sharing.
+- **Recommended candidates** on the dashboard: students who opted in to employer search and hold at least one *verified* skill that a published job requires, ranked with the skill-fit score of Section 7.7. Jobs a student has already applied to are left out.
 - Registration with an organisation, then **admin verification** (website and email-domain signal) before publishing jobs or searching candidates.
 - Job posts (draft / publish / close) shown to students with match scores.
 - Applicants and best-match lists per job, each with a **compatibility report** built only from shared data.
@@ -370,15 +372,15 @@ Four partitions of **synthetic** data (uniform random features, heuristic label)
 
 | Suite | Command | Scope | Result (2026-11-20) |
 |---|---|---|---|
-| Isolated backend unit/integration tests | `python -m unittest discover -s tests` | Temporary DB, fake job providers, no network: accuracy & integrity, job system, question bank, Skill Passport, Recruiter Portal, verification consistency and requests, roadmap navigation, password-reset security, SQLite locking, PostgreSQL compatibility, salary presentation | **339 tests: on SQLite (foreign keys enforced) 337 pass and the 2 PostgreSQL-only tests are skipped; on PostgreSQL 16 336 pass and the 3 SQLite-only tests are skipped** (2026-12-26). CI is set up to run the same suite on PostgreSQL 17 |
-| Frontend unit tests | `npm test` | Routing and route guards, password-reset page and token handling, next steps / Add to Roadmap / verification-request UI, roadmap videos, salary screens and career comparison, badges, API error messages (10 suites) | **79 passing** |
+| Isolated backend unit/integration tests | `python -m unittest discover -s tests` | Temporary DB, fake job providers, no network: accuracy & integrity, job system, question bank, Skill Passport, Recruiter Portal and dashboard, verification consistency and requests, roadmap navigation, password-reset security, SQLite locking, PostgreSQL compatibility, salary presentation | **353 tests: on SQLite (foreign keys enforced) 351 pass and the 2 PostgreSQL-only tests are skipped; on PostgreSQL 16 350 pass and the 3 SQLite-only tests are skipped** (2026-12-26). CI is set up to run the same suite on PostgreSQL 17 |
+| Frontend unit tests | `npm test` | Routing and route guards, password-reset page and token handling, next steps / Add to Roadmap / verification-request UI, roadmap videos, salary screens and career comparison, badges, recruiter dashboard, API error messages (11 suites) | **94 passing** |
 | Production build | `npm ci && npm run build` | Clean install from the lock file | passes |
 | Migrations | `flask db upgrade` twice on an empty PostgreSQL DB + `flask db check` | Idempotency; models match the schema | clean |
 | Live end-to-end check | `python e2e_check.py` (servers running) | Every feature through the real HTTP API; creates and deletes throw-away accounts | **204 pass, 2 warnings (no Adzuna/Jooble keys), 0 fail** |
 | Password-reset end-to-end | scripted, real SMTP | Request, email, verify, reset, reuse, expiry, session sign-out | 19/19 |
 | Headless-browser walkthrough | Chrome, scripted | Student and recruiter flows through the real UI, including an application, the employer preview, a verification request and Add to Roadmap | 72/75 (the 3 flags were checker artefacts) |
 
-Growth of the isolated suite across the project: 77 → 87 → 93 → 110 → 162 → 170 → 173 → 182 → 211 → 229 → 239 → 241 → 251 → 299 → 315 → 319 → 326 → 339 tests.
+Growth of the isolated suite across the project: 77 → 87 → 93 → 110 → 162 → 170 → 173 → 182 → 211 → 229 → 239 → 241 → 251 → 299 → 315 → 319 → 326 → 339 → 353 tests.
 
 **Continuous integration** (`.github/workflows/ci.yml`, on every push and pull request to `main`): the backend suite on SQLite and on a PostgreSQL 17 service container, a clean install of the pinned `requirements.txt`, migrations on an empty PostgreSQL database, and the frontend `npm ci`, tests and production build. No secrets are used and nothing is deployed; Gemini is pointed at an unreachable address so tests never call it.
 
@@ -526,6 +528,7 @@ skillbridge/
 │   │   ├── skill_passport.py       # Verification states (single rule), passport, PDF, QR
 │   │   ├── job_matcher.py          # Explainable matching, shared skill_credit()
 │   │   ├── recruiting.py           # Compatibility report, candidate search, pipeline
+│   │   ├── recruiter_dashboard.py  # Dashboard insights, activity, recommended candidates
 │   │   ├── job_discovery/          # Provider adapters, normalizer, sync service, scheduler
 │   │   ├── resume_optimizer/       # ATS analyzer, STAR enhancer, exporter
 │   │   ├── ai_providers.py, ai_question_generator.py, question_bank_manager.py
@@ -534,7 +537,7 @@ skillbridge/
 │   │   ├── verification_requests.py # Recruiter verification requests: rules, completion sync
 │   │   ├── password_reset.py       # Hashed single-use reset tokens, rate limits, email
 │   │   └── rate_limit.py, audit.py, job_alerts.py, badge_checker.py, progress_tracker.py
-│   └── tests/                      # Isolated suite (339 tests, temp DB or PostgreSQL, no network)
+│   └── tests/                      # Isolated suite (353 tests, temp DB or PostgreSQL, no network)
 ├── frontend/
 │   └── src/
 │       ├── pages/                  # 30 student/admin/public pages (incl. Forgot/Reset password)
@@ -582,7 +585,7 @@ npm start                                 # http://localhost:3000
 **Tests**
 ```powershell
 cd backend
-python -m unittest discover -s tests -v   # 339 isolated tests; dev data untouched
+python -m unittest discover -s tests -v   # 353 isolated tests; dev data untouched
 # same suite on PostgreSQL (database name must end in _test):
 #   SKILLBRIDGE_TEST_DATABASE_URL=postgresql://user:pass@localhost/skillbridge_test
 python e2e_check.py                       # live check; needs backend and frontend running
@@ -672,7 +675,7 @@ All endpoints use cookie sessions and are scoped to the logged-in account and ro
 `GET /me`, `PUT /me/profile`, `POST /me/skills`, `DELETE /me/skills/<id>`, `GET|POST /me/evidence`, `PUT|DELETE /me/evidence/<id>`, `POST /me/evidence/<id>/request_review`, `POST|GET /me/evidence/<id>/file`, `POST /me/evidence/import`, `GET /me/pdf`, `GET|POST /me/shares`, `POST /me/shares/<id>/revoke`, `GET /me/shares/<id>/access_log`, `GET /public/<token>`, `GET /public/<token>/pdf`, admin: `GET /admin/evidence`, `POST /admin/evidence/<id>/review`, `GET /admin/evidence/<id>/file`
 
 ### `/api/recruiter`
-`GET /me`, `PUT /me/profile`, `PUT /organisation`, `POST /organisation/verification`, `GET /dashboard`, `GET|POST /jobs`, `GET|PUT|DELETE /jobs/<id>`, `POST /jobs/<id>/publish`, `POST /jobs/<id>/close`, `GET /jobs/<id>/applicants`, `GET /jobs/<id>/matches`, `GET /candidates/search`, `GET /candidates/<ref>`, `POST /candidates/<ref>/notes`, `DELETE /notes/<id>`, `POST /candidates/<ref>/invite`, `GET|POST /shortlists`, `GET|DELETE /shortlists/<id>`, `POST /shortlists/<id>/entries`, `DELETE /shortlists/<id>/entries/<entry_id>`, `GET /pipeline`, `POST /applications/<id>/stage`, `POST /candidates/<ref>/verification_requests`, `GET /verification_requests`, `POST /verification_requests/read`, `POST /verification_requests/<id>/cancel`, admin: `GET /admin/organisations`, `POST /admin/organisations/<id>/review`
+`GET /me`, `PUT /me/profile`, `PUT /organisation`, `POST /organisation/verification`, `GET /dashboard`, `GET /dashboard/recommendations`, `GET|POST /jobs`, `GET|PUT|DELETE /jobs/<id>`, `POST /jobs/<id>/publish`, `POST /jobs/<id>/close`, `GET /jobs/<id>/applicants`, `GET /jobs/<id>/matches`, `GET /candidates/search`, `GET /candidates/<ref>`, `POST /candidates/<ref>/notes`, `DELETE /notes/<id>`, `POST /candidates/<ref>/invite`, `GET|POST /shortlists`, `GET|DELETE /shortlists/<id>`, `POST /shortlists/<id>/entries`, `DELETE /shortlists/<id>/entries/<entry_id>`, `GET /pipeline`, `POST /applications/<id>/stage`, `POST /candidates/<ref>/verification_requests`, `GET /verification_requests`, `POST /verification_requests/read`, `POST /verification_requests/<id>/cancel`, admin: `GET /admin/organisations`, `POST /admin/organisations/<id>/review`
 
 ### `/api/candidate` (student side of recruiting)
 `GET|PUT /discovery` (opt-in search), `GET /access` (who viewed my profile), `GET /updates`, `GET /updates/unread_count`, `POST /updates/read`, `GET /verification_requests`, `POST /verification_requests/<id>/respond`, `GET /readiness_preview`

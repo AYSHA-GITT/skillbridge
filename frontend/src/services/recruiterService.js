@@ -9,6 +9,7 @@ export const recruiterService = {
 
   me: () => d(api.get('/recruiter/me')),
   dashboard: () => d(api.get('/recruiter/dashboard')),
+  recommendations: () => d(api.get('/recruiter/dashboard/recommendations')),
   updateProfile: (payload) => d(api.put('/recruiter/me/profile', payload)),
   updateOrganisation: (payload) => d(api.put('/recruiter/organisation', payload)),
   requestVerification: (payload) => d(api.post('/recruiter/organisation/verification', payload)),

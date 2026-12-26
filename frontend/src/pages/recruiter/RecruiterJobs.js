@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { TbPlus, TbPencil, TbSend, TbLock, TbTrash, TbUsers, TbX } from 'react-icons/tb';
 import RecruiterLayout, { useRecruiter } from '../../components/RecruiterLayout';
 import recruiterService, { errorText } from '../../services/recruiterService';
@@ -125,12 +125,18 @@ function JobEditor({ job, onClose, onSaved }) {
 function Content() {
   const { me } = useRecruiter();
   const [jobs, setJobs] = useState(null);
-  const [editing, setEditing] = useState(null); // null | 'new' | job
+  const [params, setParams] = useSearchParams();
+  const [editing, setEditing] = useState(params.get('new') ? 'new' : null); // null | 'new' | job
   const [alert, setAlert] = useState(null);
 
   const load = useCallback(() => recruiterService.listJobs().then((r) => setJobs(r.jobs))
     .catch((e) => setAlert({ type: 'error', message: errorText(e) })), []);
   useEffect(() => { load(); }, [load]);
+
+  const closeEditor = () => {
+    setEditing(null);
+    if (params.get('new')) setParams({}, { replace: true }); // so a reload does not open it again
+  };
 
   const act = async (fn) => {
     try {
@@ -204,8 +210,8 @@ function Content() {
         </div>
       )}
       {editing && (
-        <JobEditor job={editing === 'new' ? null : editing} onClose={() => setEditing(null)}
-          onSaved={(msg) => { setEditing(null); setAlert({ type: 'success', message: msg }); load(); }} />
+        <JobEditor job={editing === 'new' ? null : editing} onClose={closeEditor}
+          onSaved={(msg) => { closeEditor(); setAlert({ type: 'success', message: msg }); load(); }} />
       )}
     </div>
   );

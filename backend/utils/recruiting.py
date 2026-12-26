@@ -285,6 +285,14 @@ def compatibility_report(passport: Dict[str, Any], job: Dict[str, Any]) -> Dict[
     }
 
 
+def job_target(job: JobListing) -> Dict[str, Any]:
+    """The parts of a job that compatibility_report() compares a candidate with."""
+    return {'id': job.id, 'title': job.title, 'required_skills': job.get_required_skills(),
+            'preferred_skills': job.get_preferred_skills(), 'eligibility': job.eligibility,
+            'experience_min_years': job.experience_min_years, 'experience_max_years': job.experience_max_years,
+            'experience_level': job.experience_level}
+
+
 # ── Candidate search ────────────────────────────────────────────────────────
 def _contains(haystack: List[str], needle: str) -> bool:
     n = needle.strip().lower()
@@ -370,10 +378,7 @@ def search_candidates(org: Organisation, f: Dict[str, Any], job: Optional[JobLis
     settings = (CandidateDiscoverySetting.query.filter_by(is_discoverable=True)
                 .order_by(CandidateDiscoverySetting.id.asc()).limit(1000).all())
     if job is not None:
-        target = {'id': job.id, 'title': job.title, 'required_skills': job.get_required_skills(),
-                  'preferred_skills': job.get_preferred_skills(), 'eligibility': job.eligibility,
-                  'experience_min_years': job.experience_min_years,
-                  'experience_max_years': job.experience_max_years, 'experience_level': job.experience_level}
+        target = job_target(job)
     elif f.get('skills'):
         target = {'id': None, 'title': 'Search query', 'required_skills': f['skills'], 'preferred_skills': []}
     else:

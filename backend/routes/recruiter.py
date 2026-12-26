@@ -29,8 +29,9 @@ from utils.rate_limit import rate_limited
 from utils.recruiting import (EMPLOYER_PROVIDER, EMPLOYER_SOURCE_LABEL, PIPELINE_STAGES, STAGE_LABELS,
                               STAGE_STUDENT_MESSAGES, access_for, candidate_passport, candidate_ref,
                               candidate_setting, candidate_summary, compatibility_report,
-                              email_domain_signal, move_stage, readiness_info, search_candidates,
+                              email_domain_signal, job_target as _job_target, move_stage, readiness_info, search_candidates,
                               stage_label, student_for_ref)
+from utils.recruiter_dashboard import hiring_insights, recent_activity, recommend_candidates
 from utils.skill_passport import SECTION_KEYS, SKILL_FILTERS, is_safe_url, normalize_visibility
 from utils.skill_taxonomy import normalize_skill_name
 from utils import verification_requests as vr
@@ -262,6 +263,7 @@ def request_org_verification():
 @recruiter_bp.route('/dashboard', methods=['GET'])
 @recruiter_required
 def recruiter_dashboard():
+    _sync_verification_requests()
     jobs = JobListing.query.filter_by(organisation_id=g.org.id).all()
     job_ids = [j.id for j in jobs]
     by_status = {}
@@ -274,7 +276,7 @@ def recruiter_dashboard():
         by_stage[a.stage or 'new'] = by_stage.get(a.stage or 'new', 0) + 1
     recent = sorted(apps, key=lambda a: a.applied_at or datetime.min, reverse=True)[:8]
     title = {j.id: j.title for j in jobs}
-    return jsonify({
+    payload = {
         **_me_payload(),
         'jobs_by_status': by_status,
         'applications_total': len(apps),
@@ -286,7 +288,19 @@ def recruiter_dashboard():
         'discoverable_candidates': (CandidateDiscoverySetting.query.filter_by(is_discoverable=True).count()
                                     if g.org.is_verified else None),
         'verification_requests': _verification_counts(),
-    }), 200
+        'insights': hiring_insights(g.org.id),
+        'activity': recent_activity(g.org),
+    }
+    db.session.commit()  # candidate refs created on first use
+    return _no_store(jsonify(payload)), 200
+
+
+@recruiter_bp.route('/dashboard/recommendations', methods=['GET'])
+@recruiter_required
+@rate_limited('recruiter_recommendations', 60, 60, per_user=True)
+def dashboard_recommendations():
+    """Separate from /dashboard because it compares every visible candidate with every open job."""
+    return _no_store(jsonify(recommend_candidates(g.org))), 200
 
 
 # ─────────────────────────────────────────────────────────────────────────
@@ -583,13 +597,6 @@ def delete_org_job(job_id):
     return jsonify({'message': 'Draft deleted'}), 200
 
 
-def _job_target(job):
-    return {'id': job.id, 'title': job.title, 'required_skills': job.get_required_skills(),
-            'preferred_skills': job.get_preferred_skills(), 'eligibility': job.eligibility,
-            'experience_min_years': job.experience_min_years, 'experience_max_years': job.experience_max_years,
-            'experience_level': job.experience_level}
-
-
 @recruiter_bp.route('/jobs/<int:job_id>/applicants', methods=['GET'])
 @recruiter_required
 def job_applicants(job_id):
@@ -849,6 +856,15 @@ def invite_candidate(ref):
 # ─────────────────────────────────────────────────────────────────────────
 # Skill verification requests (see utils/verification_requests.py)
 # ─────────────────────────────────────────────────────────────────────────
+def _sync_verification_requests():
+    """Bring open requests up to date (completion, lost access). Caller commits."""
+    for (sid,) in (db.session.query(SkillVerificationRequest.student_id)
+                   .filter(SkillVerificationRequest.organisation_id == g.org.id,
+                           SkillVerificationRequest.status.in_(SkillVerificationRequest.OPEN_STATUSES))
+                   .distinct().all()):
+        vr.sync_student_requests(sid)
+
+
 def _verification_counts():
     q = SkillVerificationRequest.query.filter_by(organisation_id=g.org.id)
     return {'open': q.filter(SkillVerificationRequest.status.in_(SkillVerificationRequest.OPEN_STATUSES)).count(),
@@ -908,12 +924,7 @@ def list_verification_requests():
     status = request.args.get('status')
     if status and status not in SkillVerificationRequest.STATUSES and status != 'open':
         return _bad('Unknown status')
-    # Bring open requests up to date (completion, lost access) before listing
-    for (sid,) in (db.session.query(SkillVerificationRequest.student_id)
-                   .filter(SkillVerificationRequest.organisation_id == g.org.id,
-                           SkillVerificationRequest.status.in_(SkillVerificationRequest.OPEN_STATUSES))
-                   .distinct().all()):
-        vr.sync_student_requests(sid)
+    _sync_verification_requests()
     q = SkillVerificationRequest.query.filter_by(organisation_id=g.org.id)
     if status == 'open':
         q = q.filter(SkillVerificationRequest.status.in_(SkillVerificationRequest.OPEN_STATUSES))
