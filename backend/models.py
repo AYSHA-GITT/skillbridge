@@ -384,6 +384,59 @@ class RoadmapTemplate(BaseModel):
         }
 
 
+class ContentGenerationState(BaseModel):
+    """One row per piece of generated or fetched content (utils/generation_state.py): who is
+    producing it now, and after a failure when it may be tried again. Holds no personal data."""
+    __tablename__ = 'content_generation_states'
+
+    key = db.Column(db.String(200), primary_key=True)      # e.g. "quiz:docker", "roadmap:rest api"
+    status = db.Column(db.String(20), nullable=False, default='new')   # new | running | ready | failed
+    lease_owner = db.Column(db.String(64))
+    lease_expires_at = db.Column(db.DateTime)
+    failure_count = db.Column(db.Integer, nullable=False, default=0)
+    next_attempt_at = db.Column(db.DateTime)
+    last_error = db.Column(db.String(200))
+    last_success_at = db.Column(db.DateTime)
+    updated_at = db.Column(db.DateTime, default=utc_now)
+
+
+class LearningResourceCache(BaseModel):
+    """Recommended YouTube videos / GitHub projects for one search, shared by all students."""
+    __tablename__ = 'learning_resource_cache'
+
+    key = db.Column(db.String(80), primary_key=True)       # provider + hash of skill, query and level
+    provider = db.Column(db.String(20), nullable=False)    # youtube | github
+    skill_name = db.Column(db.String(100))
+    search_text = db.Column(db.String(300))
+    payload = db.Column(db.Text, nullable=False)           # JSON list
+    fetched_at = db.Column(db.DateTime, nullable=False, default=utc_now)
+    expires_at = db.Column(db.DateTime, nullable=False, index=True)
+
+
+class ApiUsage(BaseModel):
+    """Requests sent to a free external API per day, to stay inside its quota."""
+    __tablename__ = 'api_usage'
+
+    provider = db.Column(db.String(20), primary_key=True)
+    day = db.Column(db.String(10), primary_key=True)       # YYYY-MM-DD in the provider's quota time zone
+    calls = db.Column(db.Integer, nullable=False, default=0)
+
+
+class QuizQuestionHistory(BaseModel):
+    """Questions a student has already answered. The answers are revealed after a quiz, so a
+    retake must use other questions whenever the bank has them."""
+    __tablename__ = 'quiz_question_history'
+    __table_args__ = (db.UniqueConstraint('student_id', 'question_id', name='uq_quiz_history_student_question'),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    student_id = db.Column(db.Integer, db.ForeignKey('students.id'), nullable=False, index=True)
+    question_id = db.Column(db.Integer, nullable=False)    # question_bank.id
+    answered_at = db.Column(db.DateTime, default=utc_now)
+
+    student = db.relationship('Student', backref=db.backref('quiz_question_history', lazy=True,
+                                                            cascade='all, delete-orphan'))
+
+
 # ─────────────────────────────────────────
 # JOB & INTERNSHIP OPPORTUNITY MODEL
 # ─────────────────────────────────────────

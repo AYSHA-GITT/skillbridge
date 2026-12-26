@@ -73,6 +73,17 @@ export const skillService = {
     return response.data;
   },
 
+  // Replaces a basic (built-in) plan by the AI plan; completed days are kept
+  upgradeRoadmapSkill: async (skillName) => {
+    const response = await api.post('/student/roadmap/skills/upgrade', { skill_name: skillName });
+    return response.data;
+  },
+
+  getRoadmapDayVideos: async (planId) => {
+    const response = await api.get(`/student/roadmap/days/${planId}/videos`);
+    return response.data;
+  },
+
   getRoadmap: async () => {
     const response = await api.get('/student/get_roadmap');
     return response.data;

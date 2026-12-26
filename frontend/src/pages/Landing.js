@@ -133,7 +133,7 @@ export default function Landing() {
             </div>
             <h3 className="font-heading font-semibold text-lg mb-2">Salary Simulator</h3>
             <p className="text-white/50 text-sm leading-relaxed">
-              See the direct financial ROI of your learning path. Predict potential LPA growth for every missing skill you acquire and verify.
+              Explore how an illustrative salary estimate changes as you add skills. For learning purposes only: not a market salary or a guarantee.
             </p>
           </div>
         </div>

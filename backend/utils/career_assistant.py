@@ -2,6 +2,10 @@ import os
 import logging
 from dotenv import load_dotenv
 
+from utils.salary_estimate import (
+    is_salary_question, mentions_salary, salary_prompt_rules, salary_sentence,
+)
+
 load_dotenv()
 
 client = None
@@ -33,7 +37,6 @@ def generate_fallback_answer(profile, question):
     top_missing = missing[0] if missing else "a specialized skill"
     top_career = profile.get("top_recommended_career") or target_career
     top_match = profile.get("top_career_match_percent") or readiness
-    salary = profile.get("predicted_salary_lpa") or 6.0
 
     if any(k in q for k in ["next", "first", "start", "what to learn"]):
         if missing:
@@ -64,10 +67,11 @@ def generate_fallback_answer(profile, question):
             )
         return f"You currently have no unverified required skill gaps for {target_career.title()}."
 
-    if any(k in q for k in ["salary", "earn", "lpa", "money", "pay"]):
+    if is_salary_question(question):
         return (
-            f"Your current skill set qualifies you for an estimated market compensation of **₹{salary} LPA**. "
-            f"In our Salary Simulator, adding high-demand technologies like Docker or Cloud (AWS) can provide an incremental boost of +₹1.5 to ₹3.0 LPA."
+            f"{salary_sentence(profile.get('salary_estimate'))} "
+            f"It is not a market salary or a guarantee. You can try other skills in the Salary Simulator, "
+            f"and compare with the salaries advertised in real job listings."
         )
 
     if any(k in q for k in ["prepare", "readiness", "improve", "how to"]):
@@ -89,6 +93,26 @@ def generate_fallback_answer(profile, question):
 
 def ask_career_assistant(profile, question, student_id=None, selected_job_id=None):
     """
+    Answers a question. When the question or the answer is about salary, the illustrative
+    estimate (with its range, warning and disclaimer) is returned too, so the UI can always
+    show it whatever an AI model wrote.
+    """
+    about_salary = is_salary_question(question)
+    if about_salary:
+        profile = {**profile, "salary_rules": salary_prompt_rules(profile.get("salary_estimate"))}
+    result = _answer(profile, question, student_id, selected_job_id)
+    if about_salary and (result.get("empty_retrieval") or result.get("provider") == "None Available"):
+        # No AI answer and no document about pay: answer from the estimate itself
+        result["answer"] = generate_fallback_answer(profile, question)
+        result.update(source="Grounded Career Engine (Deterministic)", is_rag=False, empty_retrieval=False,
+                      citations=[], retrieved_sources=["Student Verified Skill Profile"])
+    if about_salary or mentions_salary(result.get("answer")):
+        result["salary_estimate"] = profile.get("salary_estimate")
+    return result
+
+
+def _answer(profile, question, student_id=None, selected_job_id=None):
+    """
     Answers student questions using genuine RAG retrieval when student context is available,
     or falls back to the deterministic profile-grounded rule engine.
     """
@@ -97,7 +121,6 @@ def ask_career_assistant(profile, question, student_id=None, selected_job_id=Non
     readiness = profile.get("readiness_score") or 0.0
     verified = profile.get("verified_skills") or []
     missing = profile.get("missing_skills") or []
-    salary = profile.get("predicted_salary_lpa") or 6.0
     top_career = profile.get("top_recommended_career") or target_career
     top_match = profile.get("top_career_match_percent") or readiness
 
@@ -156,7 +179,6 @@ STUDENT PROFILE DATA:
 - Current Readiness Score: {readiness}%
 - Verified Skills (Proven via assessment): {', '.join(verified) if verified else 'None yet'}
 - Missing Required Skills (Gaps): {', '.join(missing) if missing else 'None (All core verified)'}
-- Estimated Salary: {salary} LPA
 - Top Recommended Career: {top_career} ({top_match}% match)
 {rag_context_str}
 STUDENT QUESTION:
@@ -167,6 +189,7 @@ INSTRUCTIONS:
 - Be concrete, actionable, and reference their actual skills and target career.
 - Format key skill names or metrics in bold.
 - If relevant, cite the industry benchmark source.
+- {profile.get("salary_rules") or "Do not state salary figures."}
 """
 
     ai_client = get_genai_client()

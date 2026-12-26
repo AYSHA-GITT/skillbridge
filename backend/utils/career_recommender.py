@@ -1,6 +1,6 @@
 from data.career_requirements import CAREER_REQUIREMENTS
 from utils.skill_gap_analyzer import get_career_requirements
-from ml.salary_model import salary_predictor
+from utils.salary_estimate import build_salary_estimate
 
 
 def evaluate_career_match(verified_skills, career_name):
@@ -86,8 +86,9 @@ def evaluate_career_match(verified_skills, career_name):
     else:
         highlights.append("All required competencies verified")
 
-    # Salary estimation
-    salary_info = salary_predictor.predict_salary(matched_required)
+    # From all verified skills, as on every other page: the model does not use the career,
+    # so the estimate is the same for each career
+    salary = build_salary_estimate(verified_skills)
     estimated_days = (len(missing_required) * 7) + (len(missing_nice) * 3)
 
     return {
@@ -104,7 +105,8 @@ def evaluate_career_match(verified_skills, career_name):
         "total_required": total_req,
         "total_nice_to_have": total_nice,
         "estimated_days_to_close": estimated_days,
-        "estimated_salary_lpa": salary_info.get("estimated_lpa", 6.0),
+        "estimated_salary_lpa": salary["estimated_lpa"],
+        "salary_estimate": salary,
         "recommendation_reason": recommendation_reason,
         "explanation": {
             "title": f"Why {career_name.title()}?",

@@ -124,11 +124,12 @@ from routes.recruiter import recruiter_bp, candidate_bp
 app.register_blueprint(recruiter_bp, url_prefix='/api/recruiter')
 app.register_blueprint(candidate_bp, url_prefix='/api/candidate')
 
-from cli import jobs_cli, skills_cli, users_cli, resumes_cli
+from cli import jobs_cli, skills_cli, users_cli, resumes_cli, roadmaps_cli
 app.cli.add_command(jobs_cli)
 app.cli.add_command(skills_cli)
 app.cli.add_command(users_cli)
 app.cli.add_command(resumes_cli)
+app.cli.add_command(roadmaps_cli)
 
 # Optional in-process scheduler (single-instance/dev). Production: use job_worker.py or cron.
 if os.getenv('RUN_JOB_SCHEDULER_IN_PROCESS', '0').lower() in ('1', 'true', 'yes'):

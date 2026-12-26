@@ -3,10 +3,12 @@ import { Link, useNavigate } from 'react-router-dom';
 import api from '../services/api';
 import AppLayout from '../components/AppLayout';
 import NextSteps from '../components/NextSteps';
+import skillService from '../services/skillService';
 import {
   TbCloud, TbMessageCircle, TbChartBar, TbDatabase,
   TbCode, TbTable, TbTarget, TbCheck, TbBrandYoutube,
-  TbClipboardCheck, TbChartRadar, TbBriefcase, TbFileCertificate, TbRosetteDiscountCheck
+  TbClipboardCheck, TbChartRadar, TbBriefcase, TbFileCertificate, TbRosetteDiscountCheck,
+  TbPlayerPlay, TbSparkles
 } from 'react-icons/tb';
 
 const CATEGORY_LABELS = { Required: 'Required', 'Nice to have': 'Nice to have', Core: 'Core skill' };
@@ -58,6 +60,116 @@ function buildResourceUrl(hint) {
   const cleaned = hint.replace(/^(YouTube|Google|Search)\s*:\s*/i, '').trim();
   const query = encodeURIComponent(cleaned || hint);
   return `https://www.youtube.com/results?search_query=${query}`;
+}
+
+/** Videos for one roadmap day, fetched only when the student asks. The YouTube search link is always available. */
+export function DayVideos({ day }) {
+  const [state, setState] = useState('closed'); // closed | loading | open
+  const [result, setResult] = useState(null);
+  const searchUrl = result?.search_url || buildResourceUrl(day.resource_link || day.topic);
+  const label = (day.resource_link || day.topic || '').replace(/^(YouTube|Google|Search)\s*:\s*/i, '');
+
+  const toggle = async () => {
+    if (state === 'open') return setState('closed');
+    if (result?.videos?.length) return setState('open');
+    setState('loading');
+    try {
+      setResult(await skillService.getRoadmapDayVideos(day.id));
+    } catch {
+      setResult({ videos: [], status: 'unavailable' });
+    }
+    setState('open');
+  };
+
+  return (
+    <div>
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={toggle}
+          disabled={state === 'loading'}
+          aria-expanded={state === 'open'}
+          className="inline-flex items-center gap-1.5 bg-accent-500/10 border border-accent-400/30 hover:border-accent-400/60 px-2.5 py-1 rounded-full text-xs text-accent-300 transition-all disabled:opacity-60"
+        >
+          <TbPlayerPlay size={13} />
+          {state === 'loading' ? 'Finding videos...' : state === 'open' ? 'Hide videos' : 'Show videos'}
+        </button>
+        {searchUrl && (
+          <a
+            href={searchUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            title="Search YouTube"
+            className="inline-flex items-center gap-1.5 bg-white/5 border border-white/10 hover:border-accent-400/50 hover:bg-white/10 px-2.5 py-1 rounded-full text-xs text-accent-400 transition-all"
+          >
+            <TbBrandYoutube size={13} />
+            {label}
+          </a>
+        )}
+      </div>
+      {state === 'open' && (result?.videos?.length ? (
+        <ul className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-3">
+          {result.videos.map((v) => (
+            <li key={v.video_id}>
+              <a href={v.url} target="_blank" rel="noopener noreferrer"
+                className="block surface overflow-hidden hover:border-accent-400/50 transition-all h-full">
+                <div className="relative aspect-video bg-base-700">
+                  <img src={v.thumbnail} alt="" loading="lazy" className="w-full h-full object-cover" />
+                  <span className="absolute bottom-1 right-1 bg-black/80 text-white text-[10px] px-1 rounded">{v.duration}</span>
+                </div>
+                <div className="p-2.5">
+                  <p className="text-xs font-medium text-white line-clamp-2" title={v.title}>{v.title}</p>
+                  <p className="text-[11px] text-white/50 mt-1 truncate">{v.channel}</p>
+                </div>
+              </a>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p role="status" className="text-xs text-white/50 mt-2">
+          {result?.status === 'limited'
+            ? 'You have reached today\'s limit for new video lookups. '
+            : result?.status === 'empty'
+              ? 'No video matched this topic closely enough. '
+              : 'Video suggestions are not available right now. '}
+          Use the YouTube search link instead.
+        </p>
+      ))}
+    </div>
+  );
+}
+
+/** Shown when a plan is the built-in one because the AI planner could not be reached. */
+export function BasicPlanNotice({ group, onUpgraded }) {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  if (group.plan_source !== 'fallback') return null;
+
+  const upgrade = async () => {
+    setBusy(true);
+    setMessage('');
+    try {
+      const res = await skillService.upgradeRoadmapSkill(group.skill);
+      if (res.upgraded) return onUpgraded(res.roadmap_group);
+      const minutes = Math.ceil((res.retry_after_seconds || 0) / 60);
+      setMessage(minutes > 0 ? `${res.message} (in about ${minutes} min)` : res.message);
+    } catch (err) {
+      setMessage(err.response?.data?.error || 'Could not get the full plan. Please try again later.');
+    }
+    setBusy(false);
+  };
+
+  return (
+    <div className="rounded-xl px-3 py-2.5 mb-4 text-xs border border-white/10 bg-white/5 flex flex-wrap items-center gap-x-4 gap-y-1.5">
+      <span className="text-white/60 flex-1 min-w-[12rem]">
+        {message || 'This is a basic plan: the AI planner was unavailable when it was made. Completed days are kept when you upgrade.'}
+      </span>
+      <button type="button" onClick={upgrade} disabled={busy}
+        className="text-accent-300 hover:text-accent-200 flex items-center gap-1 disabled:opacity-60">
+        <TbSparkles size={14} /> {busy ? 'Creating the full plan...' : 'Get the full plan'}
+      </button>
+    </div>
+  );
 }
 
 export default function Roadmap() {
@@ -211,6 +323,11 @@ export default function Roadmap() {
                     {activeGroup.skill} — day by day
                   </p>
                   <SkillGroupActions group={activeGroup} />
+                  <BasicPlanNotice
+                    key={activeGroup.skill}
+                    group={activeGroup}
+                    onUpgraded={(next) => setRoadmap((prev) => prev.map((g) => (g.skill === activeGroup.skill ? next : g)))}
+                  />
                   {activeGroup.recommendation && !activeGroup.verified && (
                     <p className="text-xs text-amber-300/90 bg-amber-500/10 border border-amber-500/20 rounded-xl px-3 py-2 mb-4">
                       {activeGroup.recommendation}
@@ -221,7 +338,6 @@ export default function Roadmap() {
                     <div className="absolute left-[19px] top-1.5 bottom-1.5 w-0.5 bg-base-700" />
                     <div className="space-y-4">
                       {activeGroup.days.map((day) => {
-                        const resourceUrl = buildResourceUrl(day.resource_link);
                         return (
                           <div key={day.id} className="flex gap-3.5 relative">
                             <button
@@ -239,17 +355,7 @@ export default function Roadmap() {
                                 <span className="text-xs text-white/30 whitespace-nowrap">{day.duration_hours}h</span>
                               </div>
                               <p className="text-xs text-white/50 mt-1 mb-2">{day.description}</p>
-                              {resourceUrl && (
-                                <a
-                                  href={resourceUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1.5 bg-white/5 border border-white/10 hover:border-accent-400/50 hover:bg-white/10 px-2.5 py-1 rounded-full text-xs text-accent-400 transition-all"
-                                >
-                                  <TbBrandYoutube size={13} />
-                                  {day.resource_link.replace(/^(YouTube|Google|Search)\s*:\s*/i, '')}
-                                </a>
-                              )}
+                              <DayVideos day={day} />
                             </div>
                           </div>
                         );

@@ -317,7 +317,7 @@ class RagRetrievalTests(unittest.TestCase):
         self.assertGreaterEqual(res["mrr"], 0.90)
 
 
-HEAD = "a3d8f1c6e2b7"  # latest migration (skill verification requests)
+HEAD = "c7f4a1d8e6b3"  # latest migration (learning resource cache)
 
 
 class MigrationTests(unittest.TestCase):

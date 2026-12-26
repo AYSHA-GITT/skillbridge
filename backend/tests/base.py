@@ -25,6 +25,7 @@ os.environ["JOB_PROVIDERS"] = ""                 # no real providers
 os.environ["JOB_INCLUDE_SAMPLE_LISTINGS"] = "0"
 os.environ["RUN_JOB_SCHEDULER_IN_PROCESS"] = "0"
 os.environ["YOUTUBE_API_KEY"] = ""               # resources fall back to search links (no network)
+os.environ["LEARNING_RESOURCES_ENABLED"] = "0"   # no YouTube / GitHub lookups
 os.environ["FL_GLOBAL_MODEL_PATH"] = os.path.join(_TMP_DIR, "fl_global.npz")
 os.environ["MARKET_DEMAND_PATH"] = os.path.join(_TMP_DIR, "market_demand.json")
 

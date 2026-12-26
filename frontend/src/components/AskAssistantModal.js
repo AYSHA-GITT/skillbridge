@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import skillService from '../services/skillService';
+import { SalaryBasis, SalaryDisclaimer, SalaryFigure, hasEstimate } from './SalaryEstimate';
 import {
   startSpeechRecognition,
   speakText,
@@ -145,6 +146,7 @@ export default function AskAssistantModal({ isOpen, onClose, onOpen }) {
           text: res.answer,
           source: res.source,
           groundedOn: res.grounded_on,
+          salaryEstimate: 'salary_estimate' in res ? { value: res.salary_estimate } : null,
           sourcesRetrieved: res.sources_retrieved || []
         }
       ]);
@@ -383,6 +385,13 @@ export default function AskAssistantModal({ isOpen, onClose, onOpen }) {
                     <p className="whitespace-pre-wrap">{msg.text}</p>
                   ) : (
                     <div>{formatAssistantMessage(msg.text)}</div>
+                  )}
+                  {msg.salaryEstimate && (
+                    <div className="mt-2 pt-2 border-t border-base-700/80 space-y-1.5">
+                      <SalaryFigure estimate={msg.salaryEstimate.value} />
+                      <SalaryBasis estimate={msg.salaryEstimate.value} />
+                      {hasEstimate(msg.salaryEstimate.value) && <SalaryDisclaimer estimate={msg.salaryEstimate.value} />}
+                    </div>
                   )}
                 </div>
 

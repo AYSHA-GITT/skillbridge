@@ -9,6 +9,10 @@ Flask CLI commands.
                                          insert curated quiz questions missing from the bank
     flask --app app resumes prune-orphans [--apply]
                                          list / delete uploaded resume files no account references
+    flask --app app roadmaps audit       list stored roadmap plans that are only the built-in template
+    flask --app app roadmaps regenerate [--skill X] [--apply]
+                                         replace those by AI plans (default: dry run, no AI call);
+                                         plans already on students' roadmaps are not changed
     flask --app app skills reextract [--apply]
                                          re-run skill extraction on every student's latest resume;
                                          reports (and with --apply removes) unverified skills that
@@ -27,6 +31,36 @@ jobs_cli = AppGroup("jobs", help="Job discovery synchronization")
 skills_cli = AppGroup("skills", help="Skill data maintenance")
 users_cli = AppGroup("users", help="User administration")
 resumes_cli = AppGroup("resumes", help="Uploaded resume file maintenance")
+roadmaps_cli = AppGroup("roadmaps", help="Learning roadmap template maintenance")
+
+
+def _generic_roadmaps():
+    from utils import generation_state
+    from utils.roadmap_generator import generation_key, generic_templates
+    return {skill: {"days": len(rows), "retry_in_seconds": generation_state.seconds_until_retry(generation_key(skill))}
+            for skill, rows in generic_templates().items()}
+
+
+@roadmaps_cli.command("audit")
+def roadmaps_audit():
+    """Read-only: skills whose stored plan is the generic built-in template."""
+    found = _generic_roadmaps()
+    click.echo(json.dumps({"generic_plans": found, "count": len(found)}, indent=2))
+
+
+@roadmaps_cli.command("regenerate")
+@click.option("--skill", default=None, help="Only this skill")
+@click.option("--apply", is_flag=True, help="Call the AI provider and store the result (default: dry run)")
+def roadmaps_regenerate(skill, apply):
+    """Replace generic stored plans by AI plans. Uses one AI request per skill."""
+    from utils.roadmap_generator import ensure_roadmap_template
+    found = {s: d for s, d in _generic_roadmaps().items() if skill is None or s.lower() == skill.strip().lower()}
+    result = {}
+    if apply:
+        for name, info in found.items():
+            result[name] = ensure_roadmap_template(name, "High" if info["days"] > 4 else "Medium").source
+    click.echo(json.dumps({"mode": "applied" if apply else "dry-run (use --apply to regenerate)",
+                           "generic_plans": found, "result": result}, indent=2))
 
 
 @resumes_cli.command("prune-orphans")

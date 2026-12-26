@@ -432,11 +432,11 @@ Explain the skill gap for a student preparing for '{career_name.title()}' (Estim
 Verified Competencies: {', '.join(matched) if matched else 'None'}
 Missing Core Requirements: {', '.join(missing) if missing else 'None'}
 Source Standard: {source}
-Current Hiring Benchmarks: {jd_examples}
+Sample job descriptions (examples written for illustration; their salaries are not market data): {jd_examples}
 
 Write a direct 2-paragraph career guidance summary grounded strictly in the provided sources:
 1. Explain why the missing competencies ({', '.join(missing[:3])}) are critical prerequisites for hiring.
-2. Reference the current market expectations from {source} and the projected career return on investment.
+2. Reference the skill expectations from {source}. Do not state salary figures or a financial return.
 """
         if client:
             for model_name in ["gemini-3.5-flash", "gemini-3.5-flash-lite"]:

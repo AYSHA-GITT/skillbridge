@@ -395,6 +395,8 @@ INSTRUCTIONS:
 2. Explicitly cite the sources (e.g., "...as specified in [Source 1]").
 3. Conclude with one actionable next step.
 """
+        if student_profile.get("salary_rules"):
+            user_prompt += f"\n{student_profile['salary_rules']}\n"
 
         generation_res = ai_provider_manager.generate_with_fallback(user_prompt, system_instruction)
         answer_text = generation_res.get("text", "").strip()

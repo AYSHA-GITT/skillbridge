@@ -1,9 +1,13 @@
 import os
 import json
 import logging
-from utils.gemini_client import is_timeout, make_client
+from types import SimpleNamespace
+
 from extensions import db
 from models import RoadmapTemplate
+from utils import gemini_client, generation_state
+from utils.gemini_client import DEFAULT_MODELS, is_timeout, make_client
+from utils.skill_taxonomy import normalize_skill_name
 
 client = None
 
@@ -70,7 +74,7 @@ Return ONLY valid JSON in this exact format:
     if not ai_client:
         return get_fallback_roadmap(skill_name, num_days)
 
-    for model_name in ["gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.6-flash", "gemini-flash-latest"]:
+    for model_name in DEFAULT_MODELS:
         try:
             response = ai_client.models.generate_content(
                 model=model_name,
@@ -96,34 +100,117 @@ Return ONLY valid JSON in this exact format:
     return get_fallback_roadmap(skill_name, num_days)
 
 
+def _generic_topics(skill_name):
+    return {str(d["topic"]).casefold() for n in (4, 7) for d in get_fallback_roadmap(skill_name, n)}
+
+
+def is_generic_plan(skill_name, days):
+    """True if every day comes from the built-in template. Works for plans stored before the
+    origin of a plan was tracked, because the template text is fixed."""
+    topics = [str(getattr(d, "topic", None) or (d.get("topic") if isinstance(d, dict) else "") or "").casefold()
+              for d in days]
+    return bool(topics) and set(topics) <= _generic_topics(skill_name)
+
+
+def _clean_days(data, num_days):
+    """Validated, renumbered AI days that fit the database columns, or None if unusable."""
+    days = []
+    for item in data if isinstance(data, list) else []:
+        if not isinstance(item, dict):
+            return None
+        topic, description = str(item.get("topic") or "").strip(), str(item.get("description") or "").strip()
+        if not topic or not description:
+            return None
+        try:
+            hours = min(8.0, max(0.25, float(item.get("duration_hours") or 1.5)))
+        except (TypeError, ValueError):
+            hours = 1.5
+        days.append({"day_number": len(days) + 1, "topic": topic[:200], "description": description[:500],
+                     "resource_hint": str(item.get("resource_hint") or topic).strip()[:300],
+                     "duration_hours": hours})
+    return days[:num_days] if len(days) >= num_days else None
+
+
+class RoadmapPlan(list):
+    """Days of one skill's plan plus where they come from:
+    ai_generated (made for this request) | ai_cached (made earlier, reused) | fallback (built-in template)."""
+
+    def __init__(self, days, source):
+        super().__init__(days)
+        self.source = source
+
+
+def generation_key(skill_name):
+    return f"roadmap:{normalize_skill_name(skill_name)}"[:200]
+
+
+def _stored_days(skill_name):
+    names = [normalize_skill_name(skill_name), skill_name.strip().lower()]
+    rows = RoadmapTemplate.query.filter(db.func.lower(RoadmapTemplate.skill_name).in_(names)) \
+        .order_by(RoadmapTemplate.day_number, RoadmapTemplate.id).all()
+    for name in names:
+        days = [r for r in rows if r.skill_name.lower() == name]
+        if days:
+            return days
+    return []
+
+
+def _cached_ai_plan(skill_name):
+    days = _stored_days(skill_name)
+    return RoadmapPlan(days, "ai_cached") if days and not is_generic_plan(days[0].skill_name, days) else None
+
+
 def ensure_roadmap_template(skill_name, importance):
     """
-    Hybrid cache: check RoadmapTemplate for this skill first. If missing,
-    generate via Gemini (day count based on importance) and cache
-    permanently. Returns list of RoadmapTemplate rows for this skill.
+    The learning plan for a skill. An AI plan is generated once and shared by every student.
+    If the AI is unavailable the built-in template is returned but never stored as if it had
+    been generated, so the AI plan is created on a later request - by one request at a time,
+    and not before the cool-down after a failed attempt is over.
+
+    Commits the session: call it before making other changes in a request.
     """
-    existing = RoadmapTemplate.query.filter_by(skill_name=skill_name).all()
-    if existing:
-        return existing
+    plan = _cached_ai_plan(skill_name)
+    if plan:
+        return plan
 
     num_days = DAYS_BY_IMPORTANCE.get(importance, 4)
-    generated = generate_roadmap_days(skill_name, num_days)
+    key = generation_key(skill_name)
+    owner = generation_state.begin(key)
+    if owner is None:
+        generation_state.wait_until_done(key)       # returns at once while cooling down
+        return _cached_ai_plan(skill_name) or _fallback_plan(skill_name, num_days)
 
-    if not generated:
-        generated = get_fallback_roadmap(skill_name, num_days)
+    try:
+        plan = _cached_ai_plan(skill_name)          # the previous holder may have just finished
+        if plan:
+            generation_state.succeed(key, owner)
+            return plan
+        db.session.commit()                         # no open transaction during the slow call
+        generated = _clean_days(generate_roadmap_days(skill_name, num_days), num_days)
+        if generated and not is_generic_plan(skill_name, generated) and generation_state.owns(key, owner):
+            # Replace a generic template that an older version stored for this skill
+            for row in _stored_days(skill_name):
+                db.session.delete(row)
+            rows = [RoadmapTemplate(skill_name=normalize_skill_name(skill_name)[:100], **day) for day in generated]
+            db.session.add_all(rows)
+            db.session.commit()
+            generation_state.succeed(key, owner)
+            return RoadmapPlan(rows, "ai_generated")
+        generation_state.fail(key, owner, "no AI plan", retry_after=gemini_client.retry_after())
+    except Exception as e:
+        db.session.rollback()
+        generation_state.fail(key, owner, type(e).__name__)
+        logging.warning(f"Roadmap generation for {skill_name} failed: {e}")
+    return _fallback_plan(skill_name, num_days)
 
-    saved = []
-    for item in generated:
-        entry = RoadmapTemplate(
-            skill_name=skill_name,
-            day_number=item.get('day_number'),
-            topic=item.get('topic'),
-            description=item.get('description'),
-            resource_hint=item.get('resource_hint'),
-            duration_hours=item.get('duration_hours', 1.5)
-        )
-        db.session.add(entry)
-        saved.append(entry)
 
-    db.session.commit()
-    return saved
+def _fallback_plan(skill_name, num_days):
+    return RoadmapPlan([SimpleNamespace(**day) for day in get_fallback_roadmap(skill_name, num_days)], "fallback")
+
+
+def generic_templates():
+    """Skills whose stored plan is the built-in template (written before plans had an origin)."""
+    by_skill = {}
+    for row in RoadmapTemplate.query.order_by(RoadmapTemplate.skill_name, RoadmapTemplate.day_number).all():
+        by_skill.setdefault(row.skill_name, []).append(row)
+    return {skill: rows for skill, rows in by_skill.items() if is_generic_plan(skill, rows)}

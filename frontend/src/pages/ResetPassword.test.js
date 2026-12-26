@@ -3,15 +3,16 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import ResetPassword from './ResetPassword';
 import authService from '../services/authService';
 
-// react-router-dom 7 does not resolve under CRA's Jest 27, so the router is replaced by a
-// minimal stand-in; the page only needs the location, navigate() and <Link>.
+// The router is replaced by a minimal stand-in: the page only needs the location, navigate()
+// and <Link>. Not a virtual mock: that was ignored when another test file in the same worker
+// had already loaded the real router, so these tests failed depending on the run order.
 let mockLocation = { hash: '', search: '', pathname: '/reset-password' };
 const mockNavigate = jest.fn();
 jest.mock('react-router-dom', () => ({
   useLocation: () => mockLocation,
   useNavigate: () => mockNavigate,
   Link: ({ to, children, ...rest }) => <a href={to} {...rest}>{children}</a>,
-}), { virtual: true });
+}));
 
 jest.mock('../services/authService', () => ({
   __esModule: true,

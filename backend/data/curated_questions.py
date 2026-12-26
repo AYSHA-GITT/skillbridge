@@ -7,8 +7,8 @@ careers require had zero questions and could not be verified at all, and no
 skill had a single Hard question. These questions were written and checked by
 hand; they are inserted into the question_bank table only when missing
 (`flask --app app skills seed-questions`, and automatically the first time a
-quiz for the skill is requested), so AI-generated questions still top the bank
-up to MINIMUM_QUESTIONS_PER_SKILL when a provider is available.
+quiz for the skill is requested). AI-generated questions are added only when a
+quiz or a retake needs more questions than the bank holds.
 
 Conventions
 - skill_name is the canonical lower-case taxonomy name (utils/skill_taxonomy.py).

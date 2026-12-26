@@ -6,8 +6,8 @@
 [![Gemini](https://img.shields.io/badge/LLM-Google%20Gemini%20Flash-orange.svg?logo=google&logoColor=white)](https://ai.google.dev/)
 [![Federated Learning](https://img.shields.io/badge/Federated%20Learning-Flower%20%7C%20FedAvg%20(simulation)-green.svg)](https://flower.ai/)
 [![CI](https://github.com/AYSHA-GITT/skillbridge/actions/workflows/ci.yml/badge.svg)](https://github.com/AYSHA-GITT/skillbridge/actions/workflows/ci.yml)
-[![Backend tests](https://img.shields.io/badge/Backend%20tests-251%20passing%20(SQLite%20%2B%20PostgreSQL)-brightgreen.svg)](#9-experimental-validation--results)
-[![Frontend tests](https://img.shields.io/badge/Frontend%20tests-42%20passing-brightgreen.svg)](#9-experimental-validation--results)
+[![Backend tests](https://img.shields.io/badge/Backend%20tests-313%20passing%2C%202%20skipped%20(SQLite)-brightgreen.svg)](#9-experimental-validation--results)
+[![Frontend tests](https://img.shields.io/badge/Frontend%20tests-61%20passing-brightgreen.svg)](#9-experimental-validation--results)
 [![E2E](https://img.shields.io/badge/Live%20E2E%20checks-204%20pass%20%2F%200%20fail-brightgreen.svg)](#9-experimental-validation--results)
 
 > **SkillBridge turns what a student *claims* on a resume into what they can *show*.** Resume skills stay unverified until the student passes an assessment or a reviewer accepts their evidence. The result is a shareable **Verified Skill Passport**. Students use it to find skill gaps, plan learning, match against live Indian job listings, and apply to verified employers, who see only the parts of the profile the student chose to share.
@@ -28,7 +28,7 @@ The platform also includes:
 - an **illustrative salary estimator** (Ridge regression, evaluated against a mean baseline);
 - a **federated-learning simulation** (FedAvg over four synthetic partitions with update clipping and Gaussian noise; no formal differential-privacy guarantee is claimed).
 
-The system is checked by 251 isolated backend tests (run on both SQLite and PostgreSQL 17 in GitHub Actions CI), 42 frontend tests and a 204-check live end-to-end script. Password reset uses hashed, single-use, rate-limited tokens.
+The system is checked by 315 isolated backend tests (GitHub Actions CI is set up to run them on both SQLite and PostgreSQL 17), 61 frontend tests and a 204-check live end-to-end script. Password reset uses hashed, single-use, rate-limited tokens.
 
 > **Keywords:** Skill Verification, Skill Passport, Explainable Job Matching, Consent-Based Data Sharing, Applicant Tracking Systems, Retrieval-Augmented Generation (RAG), Adaptive Assessment, Federated Learning, Career Informatics, Responsible AI.
 
@@ -332,7 +332,7 @@ An in-memory store with **strict tenant isolation**: a private chunk is searchab
 
 ### 7.10 Salary estimate
 
-Ridge regression ($\alpha = 1$) over experience, skill count and four domain indicators, trained on `data/salary_data.csv`: **24 rows of undocumented origin that appear hand-constructed**. The model is fitted from the CSV once per process at first use (milliseconds); it is not cached as a pickle file. Outputs are labelled *illustrative estimates* (INR per year) with a disclaimer and an extrapolation flag. Salaries on job cards come from providers and are labelled *Advertised by employer* or *Estimated by provider*.
+Ridge regression ($\alpha = 1$) over experience, skill count and four domain indicators, trained on `data/salary_data.csv`: **24 rows of undocumented origin that appear hand-constructed**. The model is fitted from the CSV once per process at first use (milliseconds); it is not cached as a pickle file. Outputs are labelled *illustrative estimates* (INR per year) with a disclaimer and an extrapolation flag. Every student page uses the same input, all verified skills, so a student sees one figure everywhere; the career is not a model input, so the estimate does not change between careers. Salaries on job cards come from providers and are labelled *Advertised by employer* or *Estimated by provider*.
 
 ### 7.11 Federated learning (simulation)
 
@@ -349,7 +349,7 @@ Four partitions of **synthetic** data (uniform random features, heuristic label)
 
 ## 8. Data Model
 
-36 SQLAlchemy models (SQLite in development, PostgreSQL in production), managed by idempotent Alembic migrations (`backend/migrations/versions`, 9 revisions; head `a3d8f1c6e2b7`). The full test suite and the migrations run on both databases in CI.
+40 SQLAlchemy models (SQLite in development, PostgreSQL in production), managed by idempotent Alembic migrations (`backend/migrations/versions`, 11 revisions; head `c7f4a1d8e6b3`). The full test suite and the migrations run on both databases in CI.
 
 | Domain | Tables |
 |---|---|
@@ -370,15 +370,15 @@ Four partitions of **synthetic** data (uniform random features, heuristic label)
 
 | Suite | Command | Scope | Result (2026-11-20) |
 |---|---|---|---|
-| Isolated backend unit/integration tests | `python -m unittest discover -s tests` | Temporary DB, fake job providers, no network: accuracy & integrity, job system, question bank, Skill Passport, Recruiter Portal, verification consistency and requests, roadmap navigation, password-reset security, SQLite locking, PostgreSQL compatibility | **251 passing on SQLite (foreign keys enforced)**; the same suite runs on PostgreSQL 17 in CI (251/251 also verified locally on PostgreSQL 16, 2026-12-24) |
-| Frontend unit tests | `npm test` | Routing and route guards, password-reset page and token handling, next steps / Add to Roadmap / verification-request UI, API error messages (5 suites) | **42 passing** |
+| Isolated backend unit/integration tests | `python -m unittest discover -s tests` | Temporary DB, fake job providers, no network: accuracy & integrity, job system, question bank, Skill Passport, Recruiter Portal, verification consistency and requests, roadmap navigation, password-reset security, SQLite locking, PostgreSQL compatibility, salary presentation | **315 tests: on SQLite (foreign keys enforced) 313 pass and the 2 PostgreSQL-only tests are skipped; on PostgreSQL 16 312 pass and the 3 SQLite-only tests are skipped** (2026-12-26). CI is set up to run the same suite on PostgreSQL 17 |
+| Frontend unit tests | `npm test` | Routing and route guards, password-reset page and token handling, next steps / Add to Roadmap / verification-request UI, roadmap videos, salary screens and career comparison, API error messages (7 suites) | **61 passing** |
 | Production build | `npm ci && npm run build` | Clean install from the lock file | passes |
 | Migrations | `flask db upgrade` twice on an empty PostgreSQL DB + `flask db check` | Idempotency; models match the schema | clean |
 | Live end-to-end check | `python e2e_check.py` (servers running) | Every feature through the real HTTP API; creates and deletes throw-away accounts | **204 pass, 2 warnings (no Adzuna/Jooble keys), 0 fail** |
 | Password-reset end-to-end | scripted, real SMTP | Request, email, verify, reset, reuse, expiry, session sign-out | 19/19 |
 | Headless-browser walkthrough | Chrome, scripted | Student and recruiter flows through the real UI, including an application, the employer preview, a verification request and Add to Roadmap | 72/75 (the 3 flags were checker artefacts) |
 
-Growth of the isolated suite across the project: 77 → 87 → 93 → 110 → 162 → 170 → 173 → 182 → 211 → 229 → 239 → 241 → 251 tests.
+Growth of the isolated suite across the project: 77 → 87 → 93 → 110 → 162 → 170 → 173 → 182 → 211 → 229 → 239 → 241 → 251 → 299 → 315 tests.
 
 **Continuous integration** (`.github/workflows/ci.yml`, on every push and pull request to `main`): the backend suite on SQLite and on a PostgreSQL 17 service container, a clean install of the pinned `requirements.txt`, migrations on an empty PostgreSQL database, and the frontend `npm ci`, tests and production build. No secrets are used and nothing is deployed; Gemini is pointed at an unreachable address so tests never call it.
 
@@ -467,6 +467,9 @@ Earlier versions of the project reported figures that the code did not support. 
 | Password reset "worked" without email | The API returned the reset link to whoever asked | Link is only emailed to the account's address; tokens hashed and single-use |
 | Salary estimates described as "Ridge regression" | An empty `ml/models/salary.pkl` (committed with the initial project) made every model load fail silently, so the app always used a fallback heuristic | Model is trained from the CSV on first use (once per process), no pickle; a regression test checks the app answers with Ridge (fixed 2026-11-23) |
 | "PostgreSQL supported" | Account deletion and readiness failed on PostgreSQL; tests ran only on SQLite | Fixed; the whole suite now runs on PostgreSQL in CI |
+| Free Gemini quota used up by reopening quizzes | Any skill with fewer than 30 stored questions asked Gemini again on every quiz open, and exhausted models were retried | Questions are generated only when a quiz or retake needs unseen ones, by one request at a time; a circuit breaker and database cool-downs stop calls to an exhausted or failing service (`utils/gemini_client.py`, `utils/generation_state.py`) |
+| Generic roadmaps kept forever | A plan made while Gemini was unavailable was stored as if it had been generated | Basic plans are labelled, never cached as AI plans, and can be upgraded without losing completed days |
+| Irrelevant videos and repositories | Searches used only the bare skill name ("r", "statistics") and results were not checked or cached | Contextual queries, relevance and quality ranking, a persistent cache and daily budgets (`utils/learning_resources.py`) |
 | AI requests could hang; slow start-up | Gemini calls had no timeout; a stopped Ollama was probed (about 3 s) on every assistant request; scikit-learn, pandas, Gemini and Flower loaded at every start | 20 s Gemini timeout (`GEMINI_TIMEOUT_SECONDS`) then the built-in fallback; Ollama check cached for 60 s; heavy libraries load on first use (warm start 9 s → 2 s). Fixed 2026-12-24 |
 
 ---
@@ -531,7 +534,7 @@ skillbridge/
 │   │   ├── verification_requests.py # Recruiter verification requests: rules, completion sync
 │   │   ├── password_reset.py       # Hashed single-use reset tokens, rate limits, email
 │   │   └── rate_limit.py, audit.py, job_alerts.py, badge_checker.py, progress_tracker.py
-│   └── tests/                      # Isolated suite (251 tests, temp DB or PostgreSQL, no network)
+│   └── tests/                      # Isolated suite (315 tests, temp DB or PostgreSQL, no network)
 ├── frontend/
 │   └── src/
 │       ├── pages/                  # 30 student/admin/public pages (incl. Forgot/Reset password)
@@ -579,7 +582,7 @@ npm start                                 # http://localhost:3000
 **Tests**
 ```powershell
 cd backend
-python -m unittest discover -s tests -v   # 251 isolated tests; dev data untouched
+python -m unittest discover -s tests -v   # 315 isolated tests; dev data untouched
 # same suite on PostgreSQL (database name must end in _test):
 #   SKILLBRIDGE_TEST_DATABASE_URL=postgresql://user:pass@localhost/skillbridge_test
 python e2e_check.py                       # live check; needs backend and frontend running
@@ -592,6 +595,8 @@ The older `backend/test_*.py` and `verify_*.py` scripts use the database configu
 ```powershell
 flask --app app jobs status | sync | sync-if-due        # job sync and scheduler liveness
 flask --app app skills reextract [--apply]              # remove false skills from the old matcher
+flask --app app roadmaps audit                          # stored plans that are only the built-in template
+flask --app app roadmaps regenerate [--skill X] [--apply]   # replace them by AI plans (dry run by default)
 flask --app app resumes prune-orphans [--apply]         # resume files no account references
 flask --app app users test-email you@example.com        # check the password-reset email settings
 ```
@@ -606,7 +611,8 @@ flask --app app users test-email you@example.com        # check the password-res
 | `FRONTEND_ORIGINS` | Allowed CORS origins |
 | `GEMINI_API_KEY` | Question generation, explanations, roadmaps, interviews (free key at Google AI Studio; free tier ≈ 20 requests/day, so curated questions cover quizzes without it) |
 | `ACTIVE_AI_PROVIDER`, `OLLAMA_BASE_URL`, `OLLAMA_MODEL`, `GROK_API_KEY`, `GROK_MODEL` | Optional alternative LLM providers |
-| `YOUTUBE_API_KEY`, `GITHUB_TOKEN` | Optional learning-resource and repository recommendations |
+| `YOUTUBE_API_KEY`, `GITHUB_TOKEN` | Optional: videos on roadmap days and practice repositories. Without them the pages show search links |
+| `YOUTUBE_DAILY_SEARCHES`, `LEARNING_RESOURCES_ENABLED` | Daily limit of new YouTube searches (default 90 of the ~100 the free quota allows); `0` turns live lookups off |
 | `JOB_PROVIDERS`, `ADZUNA_*`, `JOOBLE_*`, `ARBEITNOW_REMOTE_ONLY` | Job providers and their budgets |
 | `JOB_SYNC_INTERVAL_HOURS` (2), `JOB_SYNC_RETRY_MINUTES` (20), `JOB_SYNC_LEASE_MINUTES` (30) | Sync schedule |
 | `JOB_STALE_AFTER_HOURS`, `JOB_EXPIRE_AFTER_DAYS`, `JOB_MAX_POSTING_AGE_DAYS`, `JOB_ALERT_MAX_PER_RUN` | Freshness and alert rules |
@@ -655,7 +661,7 @@ All endpoints use cookie sessions and are scoped to the logged-in account and ro
 - **Resume & skills:** `POST /upload_resume`, `POST /parse_resume/<id>`, `POST /extract_skills/<id>`, `GET /skills`, `GET /verified_skill_profile`
 - **Assessment:** `GET /get_quiz/<skill_id>`, `POST /submit_quiz/<skill_id>`, `POST /quiz_explanation/<skill_id>`, `GET /assessments`
 - **Career:** `POST /set_target_career`, `POST /analyze_skill_gap`, `GET /readiness_breakdown`, `GET /career_insights`, `GET /career_recommendations`, `GET /career_recommendation/<name>`, `POST /compare_careers`, `POST /simulate_paths`, `POST /simulate_salary`
-- **Learning & progress:** `POST /generate_roadmap`, `GET /get_roadmap`, `POST /roadmap/skills` (add one skill), `POST /complete_roadmap_day/<plan_id>`, `GET /progress_history`, `GET /badges`
+- **Learning & progress:** `POST /generate_roadmap`, `GET /get_roadmap`, `POST /roadmap/skills` (add one skill), `POST /roadmap/skills/upgrade` (basic plan → AI plan), `GET /roadmap/days/<plan_id>/videos`, `POST /complete_roadmap_day/<plan_id>`, `GET /progress_history`, `GET /badges`
 - **Jobs:** `GET /jobs` (filters: `query, opportunity, entry_level, experience_max, location, work_arrangement, salary_min, job_type, skill, company, date_posted, domain, region, sort, page, per_page`), `GET /jobs/<id>`, `GET /jobs/<id>/match`, `POST /jobs/compare`, `POST|DELETE /jobs/save…`, `GET /jobs/saved`, `POST /jobs/<id>/apply`, `POST /jobs/<id>/employer_preview`, `POST /jobs/<id>/withdraw`, `GET /jobs/applications`, `GET|PUT /job_preferences`, `GET|POST /job_alerts`, `PUT|DELETE /job_alerts/<id>`, `GET /job_alerts/notifications`, `POST /job_alerts/notifications/read`, `GET /jobs/quality_metrics`
 - **Assistant & RAG:** `POST /ask_assistant`, `POST /rag/analyze_resume/<id>`, `POST /rag/match_job`, `POST /rag/explain_gap`, `GET /rag/catalog`
 - **Interview:** `POST /interview/start`, `POST /interview/answer`, `GET /interview/history`, `GET /interview/session/<id>`

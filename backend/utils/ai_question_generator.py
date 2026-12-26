@@ -1,7 +1,7 @@
 import os
 import json
 import logging
-from utils.gemini_client import is_timeout, make_client
+from utils.gemini_client import DEFAULT_MODELS, is_timeout, make_client
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -19,23 +19,28 @@ def get_genai_client():
     return client
 
 
-def generate_questions(skill_name, num_questions=5):
+def generate_questions(skill_name, num_questions=5, avoid=None):
     """
-    Generate MCQ questions using Google Gemini.
+    Generate MCQ questions using Google Gemini. `avoid` lists question texts that already
+    exist, so the request is not spent on repeats.
     Returns:
         list of questions on success
         None on failure
     """
 
+    known = [str(q).strip() for q in (avoid or []) if str(q).strip()][:30]
+    avoid_block = ("\nDo NOT repeat or rephrase any of these existing questions:\n"
+                   + "\n".join(f"- {q[:200]}" for q in known) + "\n") if known else ""
+
     prompt = f"""
 Generate exactly {num_questions} multiple-choice questions for the skill "{skill_name}".
 
 Rules:
-- Beginner to Intermediate level
-- Exactly 4 options
-- One correct answer
-- Difficulty should be Easy or Medium
-
+- Test practical understanding of the skill, not trivia
+- Exactly 4 distinct, plausible options; never "all of the above" or "none of the above"
+- Exactly one correct answer; vary which letter is correct
+- Mix the difficulty: about 30% Easy, 40% Medium, 30% Hard
+{avoid_block}
 Return ONLY valid JSON.
 
 Example:
@@ -55,7 +60,7 @@ Example:
 
     ai_client = get_genai_client()
     if ai_client:
-        for model_name in ["gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.6-flash", "gemini-flash-latest"]:
+        for model_name in DEFAULT_MODELS:
             try:
                 response = ai_client.models.generate_content(
                     model=model_name,

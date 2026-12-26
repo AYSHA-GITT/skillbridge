@@ -262,7 +262,7 @@ export default function SkillGap() {
             {loadingRAG ? (
               <div className="glass p-6 rounded-2xl border border-accent-400/20 flex items-center justify-center space-x-3 text-accent-300 text-xs font-mono py-8 animate-pulse">
                 <TbSparkles className="w-5 h-5 animate-spin text-accent-400" />
-                <span>Retrieving industry citations and salary benchmarks from vector index...</span>
+                <span>Retrieving career profiles and sample job descriptions from vector index...</span>
               </div>
             ) : ragGapReport ? (
               <div className="glass p-6 rounded-2xl space-y-4 border border-accent-400/20 bg-gradient-to-b from-accent-500/5 to-transparent">
@@ -285,7 +285,7 @@ export default function SkillGap() {
                 {ragGapReport.related_postings_sample?.length > 0 && (
                   <div className="pt-2">
                     <span className="text-[11px] uppercase tracking-wider text-white/40 block mb-2 font-mono">
-                      Current Hiring Benchmarks (Sample JDs in Vector Store)
+                      Sample Job Descriptions (example salaries, not market data)
                     </span>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       {ragGapReport.related_postings_sample.map((jd, idx) => (

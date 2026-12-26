@@ -144,12 +144,12 @@ export function ProgressTrendLine({ snapshots = [] }) {
   );
 }
 
-export function SalaryProjectionBar({ currentSalary = 6.5, projectedSalary = 10.2 }) {
+export function SalaryProjectionBar({ currentSalary, projectedSalary }) {
   const data = {
-    labels: ['Current Skills', 'With Missing Skills'],
+    labels: ['Verified Skills', 'With Selected Skills'],
     datasets: [
       {
-        label: 'Projected Package (LPA ₹)',
+        label: 'Illustrative estimate (LPA ₹)',
         data: [currentSalary, projectedSalary],
         backgroundColor: ['rgba(255, 255, 255, 0.15)', 'rgba(45, 212, 191, 0.85)'],
         borderColor: ['rgba(255, 255, 255, 0.3)', '#2dd4bf'],
@@ -182,7 +182,7 @@ export function SalaryProjectionBar({ currentSalary = 6.5, projectedSalary = 10.
         titleColor: '#fff',
         bodyColor: '#2dd4bf',
         callbacks: {
-          label: (item) => `Est: ₹${item.raw} LPA`,
+          label: (item) => `Illustrative estimate: ₹${item.raw} LPA`,
         },
       },
     },

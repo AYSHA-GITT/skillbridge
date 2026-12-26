@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import AppLayout from '../components/AppLayout';
 import api from '../services/api';
 import skillService from '../services/skillService';
+import { SalaryBasis, SalaryDisclaimer, SalaryRange, formatLpa, hasEstimate } from '../components/SalaryEstimate';
 import {
   TbTarget,
   TbFileUpload,
@@ -152,7 +153,8 @@ export default function Dashboard() {
                   <span>Career Intelligence</span>
                 </span>
                 <span className="text-xs font-mono text-emerald-400 font-semibold bg-emerald-500/10 px-2.5 py-1 rounded-lg border border-emerald-500/20">
-                  ₹{topCareer?.estimated_salary_lpa || '6-12'} LPA
+                  {hasEstimate(topCareer?.salary_estimate) ? 'Illustrative estimate: ' : 'Salary estimate: '}
+                  {formatLpa(topCareer?.salary_estimate?.estimated_lpa)}
                 </span>
               </div>
 
@@ -167,6 +169,14 @@ export default function Dashboard() {
                   {topCareer?.recommendation_reason || 'Strong baseline match grounded in your verified technical skills.'}
                 </p>
               </div>
+
+              {hasEstimate(topCareer?.salary_estimate) && (
+                <div className="space-y-1.5">
+                  <SalaryBasis estimate={topCareer.salary_estimate} acrossCareers />
+                  <SalaryRange estimate={topCareer.salary_estimate} />
+                  <SalaryDisclaimer estimate={topCareer.salary_estimate} />
+                </div>
+              )}
 
               {/* Essential Progress Bar */}
               <div className="space-y-1.5 pt-1">

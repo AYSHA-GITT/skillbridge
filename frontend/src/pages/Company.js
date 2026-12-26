@@ -4,6 +4,7 @@ import AppLayout from '../components/AppLayout';
 import ProgressBar from '../components/ProgressBar';
 import AlertBanner from '../components/AlertBanner';
 import skillService from '../services/skillService';
+import { SalaryBasis, SalaryDisclaimer, SalaryFigure, hasEstimate } from '../components/SalaryEstimate';
 import {
   TbArrowRight,
   TbSparkles,
@@ -106,6 +107,9 @@ export default function Company() {
 
 
   const topMatch = recommendations.find((r) => r.is_top_match) || recommendations[0];
+  // One estimate for the student: the salary model does not use the career, so it is shown once
+  const salaryEstimate = topMatch?.salary_estimate;
+  const comparedEstimate = comparisonData[0]?.salary_estimate;
 
   return (
     <AppLayout>
@@ -209,9 +213,6 @@ export default function Company() {
                       <p className="font-heading text-5xl font-bold text-white mt-0.5">
                         {topMatch.match_percentage}%
                       </p>
-                      <p className="text-xs font-mono text-emerald-400 mt-0.5">
-                        Estimated: ₹{topMatch.estimated_salary_lpa} LPA
-                      </p>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
@@ -254,6 +255,18 @@ export default function Company() {
                     </div>
                   </div>
                 </div>
+              </div>
+            )}
+
+            {topMatch && (
+              <div className="glass p-5 rounded-2xl flex flex-col sm:flex-row gap-3 sm:gap-8" data-testid="salary-panel">
+                <SalaryFigure estimate={salaryEstimate} className="sm:w-60 shrink-0" />
+                {hasEstimate(salaryEstimate) && (
+                  <div className="space-y-1">
+                    <SalaryBasis estimate={salaryEstimate} acrossCareers />
+                    <SalaryDisclaimer estimate={salaryEstimate} />
+                  </div>
+                )}
               </div>
             )}
 
@@ -300,10 +313,6 @@ export default function Company() {
                               {career.recommendation_reason}
                             </p>
                           </div>
-
-                          <span className="font-mono text-sm font-semibold text-emerald-400 bg-emerald-500/10 px-2.5 py-1 rounded-lg border border-emerald-500/20 whitespace-nowrap">
-                            ₹{career.estimated_salary_lpa} LPA
-                          </span>
                         </div>
 
                         {/* Match Progress Bar */}
@@ -424,9 +433,9 @@ export default function Company() {
         {showComparisonModal && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in">
             <div className="glass max-w-4xl w-full p-6 sm:p-8 rounded-3xl border border-accent-400/40 space-y-6 max-h-[90vh] overflow-y-auto">
-              <div className="flex items-center justify-between border-b border-base-800 pb-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-base-800 pb-4">
                 <div className="flex items-center space-x-2">
-                  <TbScale className="w-6 h-6 text-accent-400" />
+                  <TbScale className="w-6 h-6 shrink-0 text-accent-400" />
                   <h3 className="font-heading text-xl font-bold text-white">
                     Multi-Career Analysis & Trajectory
                   </h3>
@@ -459,6 +468,7 @@ export default function Company() {
                   </div>
                   <button
                     onClick={() => setShowComparisonModal(false)}
+                    aria-label="Close comparison"
                     className="p-1.5 rounded-lg text-white/40 hover:text-white hover:bg-white/10"
                   >
                     <TbX className="w-5 h-5" />
@@ -468,7 +478,8 @@ export default function Company() {
 
               {/* Tab 1: Direct Metrics Table */}
               {compareTab === 'metrics' && (
-                <div className="overflow-x-auto animate-fade-in">
+                <div className="animate-fade-in">
+                  <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
                       <tr className="border-b border-base-800 text-white/40 font-mono">
@@ -492,12 +503,10 @@ export default function Company() {
                         ))}
                       </tr>
                       <tr>
-                        <td className="py-3.5 px-3 text-white/50 font-medium">Estimated Salary</td>
-                        {comparisonData.map((c) => (
-                          <td key={c.career_key} className="py-3.5 px-3 font-mono text-emerald-400 font-semibold">
-                            ₹{c.estimated_salary_lpa} LPA
-                          </td>
-                        ))}
+                        <td className="py-3.5 px-3 text-white/50 font-medium">Illustrative Salary Estimate</td>
+                        <td colSpan={comparisonData.length || 1} className="py-3.5 px-3">
+                          <SalaryFigure estimate={comparedEstimate} showLabel={false} className="max-w-[13rem] sm:max-w-none" />
+                        </td>
                       </tr>
                       <tr>
                         <td className="py-3.5 px-3 text-white/50 font-medium">Core Required Met</td>
@@ -543,9 +552,12 @@ export default function Company() {
                       <tr>
                         <td className="py-3.5 px-3 text-white/50 font-medium">Est. Learning Effort</td>
                         {comparisonData.map((c) => (
-                          <td key={c.career_key} className="py-3.5 px-3 flex items-center space-x-1 text-white/60">
-                            <TbClock className="w-3.5 h-3.5 text-accent-400" />
-                            <span>~{c.estimated_days_to_close} days</span>
+                          <td key={c.career_key} className="py-3.5 px-3">
+                            {/* flex on the cell itself would take it out of its table column */}
+                            <div className="flex items-center space-x-1 text-white/60 whitespace-nowrap">
+                              <TbClock className="w-3.5 h-3.5 text-accent-400" />
+                              <span>~{c.estimated_days_to_close} days</span>
+                            </div>
                           </td>
                         ))}
                       </tr>
@@ -567,6 +579,14 @@ export default function Company() {
                       </tr>
                     </tbody>
                   </table>
+                  </div>
+                  {/* Outside the scrolling table, so it is never cut off on a phone */}
+                  {hasEstimate(comparedEstimate) && (
+                    <div className="mt-3 sm:px-3 space-y-1">
+                      <SalaryBasis estimate={comparedEstimate} acrossCareers />
+                      <SalaryDisclaimer estimate={comparedEstimate} />
+                    </div>
+                  )}
                 </div>
               )}
 

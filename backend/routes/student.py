@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 import os
 import uuid
 from utils.skill_extractor import extract_skills
-from models import Skill, StudyPlan
+from models import Skill, Student, StudyPlan
 from extensions import db
 from models import Resume
 from utils.resume_parser import parse_resume
@@ -23,10 +23,12 @@ from utils.skill_gap_analyzer import analyze_skill_gap, get_career_requirements
 from models import SkillVerification, SkillGap
 from utils.question_bank_manager import ensure_minimum_questions
 from utils.roadmap_generator import ensure_roadmap_template
+from utils.rate_limit import rate_limited
 from utils.progress_tracker import record_student_snapshot, get_progress_timeline
 from utils.badge_checker import get_student_badges
 from utils.skill_passport import PASS_THRESHOLD, skill_verification_states, verified_skill_names
 from ml.salary_model import salary_predictor
+from utils.salary_estimate import build_salary_estimate
 from ml.readiness_model import readiness_scorer
 from ml.skill_gap_model import skill_gap_model
 from utils.career_recommender import (
@@ -286,37 +288,25 @@ def get_quiz(skill_id):
 
     question_count = get_quiz_question_count(skill.extraction_confidence, skill.evidence_strength)
 
-    # Ensure at least MINIMUM_QUESTIONS_PER_SKILL exist, generating
-    # only the missing (validated) amount via the AI provider if needed
-    ensure_minimum_questions(skill.skill_name)
+    from utils import generation_state
+    from utils.question_bank_manager import (MIN_QUESTIONS_TO_VERIFY, answered_questions, generation_key,
+                                             questions_for, select_quiz_questions)
+    # Stored questions are reused. More are generated only when the bank cannot fill this quiz,
+    # or a retake, with questions this student has not already seen the answers to.
+    answered = answered_questions(current_user.id, questions_for(skill.skill_name))
+    ensure_minimum_questions(skill.skill_name, len(answered) + question_count)
 
-    available_questions = QuestionBank.query.filter_by(
-        skill_name=skill.skill_name
-    ).all()
-
-    from utils.question_bank_manager import MIN_QUESTIONS_TO_VERIFY
+    available_questions = questions_for(skill.skill_name)
     if len(available_questions) < MIN_QUESTIONS_TO_VERIFY:
         return jsonify({
             'error': f'Not enough validated quiz questions for "{skill.skill_name}" yet '
                      f'({len(available_questions)} of {MIN_QUESTIONS_TO_VERIFY} needed). '
                      'Question generation is currently unavailable - please try again later.',
             'available_questions': len(available_questions),
+            'retry_after_seconds': generation_state.seconds_until_retry(generation_key(skill.skill_name)),
         }), 503
 
-    # Balanced difficulty mix (Easy/Medium/Hard round-robin), random within each level
-    by_level = {}
-    for q in available_questions:
-        by_level.setdefault((q.difficulty or 'Medium').title(), []).append(q)
-    for qs in by_level.values():
-        random.shuffle(qs)
-    order = [lvl for lvl in ('Easy', 'Medium', 'Hard') if lvl in by_level] + \
-            [lvl for lvl in by_level if lvl not in ('Easy', 'Medium', 'Hard')]
-    selected = []
-    target = min(question_count, len(available_questions))
-    while len(selected) < target:
-        for lvl in order:
-            if by_level[lvl] and len(selected) < target:
-                selected.append(by_level[lvl].pop())
+    selected = select_quiz_questions(available_questions, question_count, {q.id for q in answered})
 
     return jsonify({
         'skill_id': skill.id,
@@ -359,16 +349,19 @@ def submit_quiz(skill_id):
     if len(questions) != len(set(question_ids)):
         return jsonify({'error': 'Some answers do not belong to this skill\'s quiz'}), 400
 
-    # A verification needs the full quiz, not a hand-picked subset of answers
-    from utils.question_bank_manager import MIN_QUESTIONS_TO_VERIFY
-    available = QuestionBank.query.filter_by(skill_name=skill.skill_name).count()
+    # A verification needs the full quiz, not a hand-picked subset of answers. Questions
+    # stored more than once count once, both here and in the answers.
+    from utils.question_bank_manager import (MIN_QUESTIONS_TO_VERIFY, distinct_questions, questions_for,
+                                             remember_answered)
+    available = len(questions_for(skill.skill_name))
     if available < MIN_QUESTIONS_TO_VERIFY:
         return jsonify({'error': f'This skill cannot be verified yet: only {available} validated questions exist '
                                  f'(minimum {MIN_QUESTIONS_TO_VERIFY}).'}), 400
     required_count = min(get_quiz_question_count(skill.extraction_confidence, skill.evidence_strength), available)
-    if len(questions) < required_count:
+    answered_count = len(distinct_questions(questions))
+    if answered_count < required_count or answered_count < len(questions):
         return jsonify({'error': f'Please answer all {required_count} questions of the quiz '
-                                 f'({len(questions)} answered).'}), 400
+                                 f'({answered_count} different questions answered).'}), 400
 
     correct_count = 0
     review = []
@@ -441,6 +434,7 @@ def submit_quiz(skill_id):
     )
     db.session.add(verification)
     db.session.commit()
+    remember_answered(current_user.id, question_ids)
     # A pass may complete an employer's verification request the student accepted
     from utils.verification_requests import safe_sync
     safe_sync(current_user.id)
@@ -600,6 +594,16 @@ Return ONLY valid JSON in this exact format:
     return jsonify({'explanations': explanations}), 200
 
 
+def _lock_student(student_id):
+    """Start a write that must see the student's latest gaps and roadmap. The same request sent
+    twice, even to different server processes, then runs one after the other: this update holds
+    the student's row (SQLite: the write lock) until the next commit. Commits earlier changes."""
+    db.session.commit()
+    db.session.execute(db.update(Student).where(Student.id == student_id)
+                       .values(target_career=Student.target_career)
+                       .execution_options(synchronize_session=False))
+
+
 @student_bp.route('/analyze_skill_gap', methods=['POST'])
 @login_required
 def analyze_skill_gap_endpoint():
@@ -625,6 +629,7 @@ def analyze_skill_gap_endpoint():
     career_missing = [str(x) for k in ('missing_required', 'missing_nice_to_have')
                       for x in (result.get(k) if isinstance(result.get(k), list) else [])]
     career_keys = {_skill_key(x) for x in career_missing}
+    _lock_student(current_user.id)
     for gap in SkillGap.query.filter_by(student_id=current_user.id).all():
         if not _is_student_added(gap) or _skill_key(gap.missing_skill) in career_keys:
             db.session.delete(gap)
@@ -702,6 +707,9 @@ def generate_roadmap():
         if not missing:
             missing = req_skills[:3] if req_skills else ['Python', 'SQL', 'Git']
 
+        _lock_student(current_user.id)
+        if SkillGap.query.filter_by(student_id=current_user.id).count():
+            missing = []      # the same click sent twice
         for s in missing:
             new_gap = SkillGap(
                 student_id=current_user.id,
@@ -714,32 +722,57 @@ def generate_roadmap():
         db.session.commit()
         gaps = SkillGap.query.filter_by(student_id=current_user.id).all()
 
-    StudyPlan.query.filter_by(student_id=current_user.id).delete()
+    # Plans are resolved first: this may wait for the AI provider and commits the session
+    plans, sources = {}, {}
+    for skill, importance in [(g.missing_skill, g.importance) for g in gaps]:
+        if _skill_key(skill) not in plans:
+            plan = ensure_roadmap_template(skill, importance)
+            plans[_skill_key(skill)] = (skill, plan)
+            sources[skill] = plan.source
 
-    for gap in gaps:
-        template_days = ensure_roadmap_template(gap.missing_skill, gap.importance)
-
-        for day in template_days:
-            db.session.add(StudyPlan(
-                student_id=current_user.id,
-                skill_name=gap.missing_skill,
-                day_number=day.day_number,
-                topic=day.topic,
-                description=day.description,
-                resource_link=day.resource_hint,
-                resource_type='suggested',
-                duration_hours=day.duration_hours,
-                is_completed=False
-            ))
-
+    _lock_student(current_user.id)
+    existing = {}
+    for row in StudyPlan.query.filter_by(student_id=current_user.id).all():
+        existing.setdefault(_skill_key(row.skill_name), []).append(row)
+    for key, rows in existing.items():
+        if key not in plans:
+            for row in rows:
+                if not row.is_completed:      # completed days are the student's progress: keep them
+                    db.session.delete(row)
+    for key, (skill, plan) in plans.items():
+        _apply_plan(current_user.id, skill, plan, existing.get(key, []))
     db.session.commit()
 
-    return jsonify({'roadmap': _ordered_roadmap(current_user.id)}), 200
+    return jsonify({'roadmap': _ordered_roadmap(current_user.id, sources)}), 200
+
+
+def _apply_plan(student_id, skill, plan, rows):
+    """Make the student's days for one skill match the plan without touching completed days."""
+    kept = {}
+    for row in rows:
+        if row.is_completed:
+            kept[row.day_number] = row
+    unchanged = {(row.day_number, row.topic): row for row in rows if not row.is_completed}
+    for day in plan:
+        if day.day_number in kept:
+            continue
+        row = unchanged.pop((day.day_number, day.topic), None)
+        if row is None:
+            row = StudyPlan(student_id=student_id, day_number=day.day_number, topic=day.topic,
+                            resource_type='suggested', is_completed=False)
+            db.session.add(row)
+        row.description, row.resource_link, row.duration_hours = day.description, day.resource_hint, day.duration_hours
+        kept[day.day_number] = row
+    for row in unchanged.values():
+        db.session.delete(row)
+    for row in kept.values():
+        row.skill_name = skill
 
 
 JOB_GAP_PREFIX = 'From job'   # SkillGap.category of skills added from a job's missing skills
 MANUAL_GAP_LABEL = 'Added by you'   # ...and of skills the student added from other pages
 MAX_ROADMAP_SKILLS = 40
+MAX_VIDEO_LOOKUPS_PER_DAY = 25   # new (uncached) YouTube lookups per student
 
 
 def _skill_key(name):
@@ -802,27 +835,87 @@ def add_skill_to_roadmap():
     if job is not None:
         required = key in {_skill_key(x) for x in job.get_required_skills()}
     label = f"{JOB_GAP_PREFIX}: {job.title}" if job is not None else MANUAL_GAP_LABEL
+    # Resolved before anything is added: this may wait for the AI provider and commits the session
+    plan = ensure_roadmap_template(skill, 'High' if required else 'Medium')
+    _lock_student(current_user.id)
+    if key in roadmap_skill_keys(current_user.id):      # the same click sent twice
+        return jsonify({'added': False, 'skill_name': skill, 'on_roadmap': True,
+                        'message': f'{skill} is already on your learning roadmap.'}), 200
     gap = SkillGap(student_id=current_user.id, missing_skill=skill, importance='High' if required else 'Medium',
                    estimated_days=None, category=label[:100])
     db.session.add(gap)
-    db.session.flush()
-    for day in ensure_roadmap_template(skill, gap.importance):
-        db.session.add(StudyPlan(student_id=current_user.id, skill_name=skill, day_number=day.day_number,
-                                 topic=day.topic, description=day.description, resource_link=day.resource_hint,
-                                 resource_type='suggested', duration_hours=day.duration_hours, is_completed=False))
+    _apply_plan(current_user.id, skill, plan, [])
     db.session.commit()
-    group = next((g for g in _ordered_roadmap(current_user.id) if _skill_key(g['skill']) == key), None)
+    group = _roadmap_group(current_user.id, key, {skill: plan.source})
     return jsonify({'added': True, 'skill_name': skill, 'on_roadmap': True,
                     'message': f'{skill} was added to your learning roadmap'
                                + (f' ({len(group["days"])} days).' if group else '.'),
                     'roadmap_group': group}), 201
 
 
-def _ordered_roadmap(student_id):
+@student_bp.route('/roadmap/skills/upgrade', methods=['POST'])
+@login_required
+@rate_limited('roadmap_upgrade', 30, 3600, per_user=True)
+def upgrade_roadmap_skill():
+    """Replace a basic (built-in) plan by the AI plan once the AI is available again.
+    Completed days stay as they are."""
+    from utils import generation_state
+    from utils.roadmap_generator import generation_key, is_generic_plan
+    skill = str((request.get_json(silent=True) or {}).get('skill_name') or '').strip()
+    key = _skill_key(skill)
+    rows = [r for r in StudyPlan.query.filter_by(student_id=current_user.id).all() if _skill_key(r.skill_name) == key]
+    if not key or not rows:
+        return jsonify({'error': 'That skill is not on your roadmap'}), 404
+    name = rows[0].skill_name
+    if not is_generic_plan(name, rows):
+        return jsonify({'upgraded': False, 'message': 'This skill already has its full plan.',
+                        'roadmap_group': _roadmap_group(current_user.id, key)}), 200
+    gap = next((g for g in SkillGap.query.filter_by(student_id=current_user.id).all()
+                if _skill_key(g.missing_skill) == key), None)
+    plan = ensure_roadmap_template(name, gap.importance if gap else 'High')
+    if plan.source == 'fallback':
+        wait = generation_state.seconds_until_retry(generation_key(name))
+        return jsonify({'upgraded': False, 'retry_after_seconds': wait,
+                        'message': 'The AI planner is not available right now. Your basic plan still works - '
+                                   'please try again later.',
+                        'roadmap_group': _roadmap_group(current_user.id, key)}), 200
+    _lock_student(current_user.id)
+    rows = [r for r in StudyPlan.query.filter_by(student_id=current_user.id).all() if _skill_key(r.skill_name) == key]
+    _apply_plan(current_user.id, name, plan, rows)
+    db.session.commit()
+    return jsonify({'upgraded': True, 'message': f'{name} now has its full learning plan.',
+                    'roadmap_group': _roadmap_group(current_user.id, key, {name: plan.source})}), 200
+
+
+@student_bp.route('/roadmap/days/<int:plan_id>/videos', methods=['GET'])
+@login_required
+def roadmap_day_videos(plan_id):
+    """YouTube videos for one roadmap day, looked up when the student asks for them. Cached
+    results are free; new lookups are limited per student because the daily quota is shared."""
+    from utils.rate_limit import hit
+    from utils.youtube_api import recommend_videos
+    plan = StudyPlan.query.filter_by(id=plan_id, student_id=current_user.id).first()
+    if not plan:
+        return jsonify({'error': 'Roadmap day not found'}), 404
+    user_id, day = current_user.id, plan.day_number or 1
+    total = StudyPlan.query.filter_by(student_id=user_id, skill_name=plan.skill_name).count()
+    level = 'beginner' if day <= max(1, (total + 1) // 2) else 'intermediate'
+    found = recommend_videos(plan.skill_name or '', plan.topic or '', plan.resource_link or '', level,
+                             allow_fetch=lambda: not hit(f'youtube_lookup:user:{user_id}', MAX_VIDEO_LOOKUPS_PER_DAY, 86400))
+    return jsonify(dict(found, plan_id=plan_id, level=level)), 200
+
+
+def _roadmap_group(student_id, key, sources=None):
+    return next((g for g in _ordered_roadmap(student_id, sources) if _skill_key(g['skill']) == key), None)
+
+
+def _ordered_roadmap(student_id, sources=None):
     """Roadmap grouped by skill, ordered required gaps first (in the career's
     priority order), then nice-to-have gaps. Each group says whether the skill
     already appears on the student's resume, so they can verify it with a quiz
-    instead of studying it from scratch."""
+    instead of studying it from scratch. plan_source tells an AI plan (ai_generated in
+    this request, or ai_cached) from the basic built-in one (fallback)."""
+    from utils.roadmap_generator import is_generic_plan
     plan_rows = StudyPlan.query.filter_by(student_id=student_id) \
         .order_by(StudyPlan.day_number).all()
     if not plan_rows:
@@ -864,6 +957,8 @@ def _ordered_roadmap(student_id):
                 f"Your resume already shows {skill}. Take its verification quiz first - "
                 f"you may only need the later, more advanced days."
                 if on_resume is not None else None),
+            'plan_source': 'fallback' if is_generic_plan(skill or '', grouped[skill])
+                           else 'ai_generated' if (sources or {}).get(skill) == 'ai_generated' else 'ai_cached',
             'days': grouped[skill],
         })
     return out
@@ -881,6 +976,7 @@ def get_roadmap():
 @student_bp.route('/complete_roadmap_day/<int:plan_id>', methods=['POST'])
 @login_required
 def complete_roadmap_day(plan_id):
+    _lock_student(current_user.id)      # the plan may be being replaced right now
     plan = StudyPlan.query.filter_by(
         id=plan_id, student_id=current_user.id
     ).first()
@@ -973,7 +1069,8 @@ def get_student_progress_history():
 @login_required
 def simulate_salary_endpoint():
     """
-    Predicts base expected compensation and simulates boost from acquiring additional skills.
+    Illustrative salary estimate for the verified skills, now and with additional skills.
+    Not a market salary: see utils/salary_estimate.py.
     """
     verified_skills = verified_skill_names(current_user.id)
 
@@ -984,6 +1081,8 @@ def simulate_salary_endpoint():
         current_skills=verified_skills,
         additional_skills=additional_skills
     )
+    sim_result['current_estimate'] = build_salary_estimate(verified_skills)
+    sim_result['projected_estimate'] = build_salary_estimate(list(set(verified_skills + additional_skills)))
 
     return jsonify(sim_result), 200
 
@@ -1008,17 +1107,18 @@ def get_career_insights():
 
     popular_roles = ['Software Engineer', 'Data Scientist', 'Web Developer', 'Cloud Engineer', 'AI Engineer']
     insights = []
+    salary = build_salary_estimate(verified_skills)  # the model does not use the career
 
     for role in popular_roles:
         gaps = skill_gap_model.evaluate_gaps(verified_skills, role)
-        salary_info = salary_predictor.predict_salary(gaps.get('matched_required', []))
         insights.append({
             'role': role,
             'match_percentage': round(gaps.get('overall_coverage', 0) * 100, 1),
             'matched_count': len(gaps.get('matched_required', [])),
             'missing_count': len(gaps.get('missing_required', [])),
             'missing_skills': gaps.get('missing_required', [])[:4],
-            'estimated_salary_lpa': salary_info['estimated_lpa']
+            'estimated_salary_lpa': salary['estimated_lpa'],
+            'salary_estimate': salary
         })
 
     return jsonify({'careers': insights}), 200
@@ -1283,7 +1383,6 @@ def ask_assistant_endpoint():
 
     recs = get_all_career_recommendations(verified_skills, current_user.target_career)
     top_rec = recs[0] if recs else None
-    salary_info = salary_predictor.predict_salary(verified_skills)
 
     profile = {
         'student_id': current_user.id,
@@ -1291,7 +1390,7 @@ def ask_assistant_endpoint():
         'readiness_score': current_user.readiness_score or 0.0,
         'verified_skills': verified_skills,
         'missing_skills': missing_skills,
-        'predicted_salary_lpa': salary_info.get('estimated_lpa', 6.0),
+        'salary_estimate': build_salary_estimate(verified_skills),
         'top_recommended_career': top_rec.get('career') if top_rec else None,
         'top_career_match_percent': top_rec.get('match_percentage') if top_rec else None
     }

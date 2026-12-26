@@ -583,7 +583,8 @@ def main():
                   f"missing={prof.get('report', {}).get('summary', {}).get('missing_mandatory')}")
             check(A, "Only shared sections, no account email",
                   set(prof["passport"]["sections"]) == {"skills", "projects", "assessments"} and email_a not in r.text)
-            check(A, "Other user's ref is not accessible", rec.get(f"{BASE}/api/recruiter/candidates/x{ref[1:]}").status_code == 404)
+            other = ("y" if ref[0] == "x" else "x") + ref[1:]     # must differ even if the ref starts with x
+            check(A, "Other user's ref is not accessible", rec.get(f"{BASE}/api/recruiter/candidates/{other}").status_code == 404)
             r = rec.post(f"{BASE}/api/recruiter/applications/{app_id}/stage", json={"stage": "shortlisted", "message": "e2e"})
             check(A, "Move to shortlisted", r.status_code == 200)
             upd = js(s.get(f"{BASE}/api/candidate/updates"))
