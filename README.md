@@ -7,7 +7,7 @@
 [![Federated Learning](https://img.shields.io/badge/Federated%20Learning-Flower%20%7C%20FedAvg%20(simulation)-green.svg)](https://flower.ai/)
 [![CI](https://github.com/AYSHA-GITT/skillbridge/actions/workflows/ci.yml/badge.svg)](https://github.com/AYSHA-GITT/skillbridge/actions/workflows/ci.yml)
 [![Backend tests](https://img.shields.io/badge/Backend%20tests-324%20passing%2C%202%20skipped%20(SQLite)-brightgreen.svg)](#9-experimental-validation--results)
-[![Frontend tests](https://img.shields.io/badge/Frontend%20tests-61%20passing-brightgreen.svg)](#9-experimental-validation--results)
+[![Frontend tests](https://img.shields.io/badge/Frontend%20tests-65%20passing-brightgreen.svg)](#9-experimental-validation--results)
 [![E2E](https://img.shields.io/badge/Live%20E2E%20checks-204%20pass%20%2F%200%20fail-brightgreen.svg)](#9-experimental-validation--results)
 
 > **SkillBridge turns what a student *claims* on a resume into what they can *show*.** Resume skills stay unverified until the student passes an assessment or a reviewer accepts their evidence. The result is a shareable **Verified Skill Passport**. Students use it to find skill gaps, plan learning, match against live Indian job listings, and apply to verified employers, who see only the parts of the profile the student chose to share.
