@@ -6,7 +6,7 @@
 [![Gemini](https://img.shields.io/badge/LLM-Google%20Gemini%20Flash-orange.svg?logo=google&logoColor=white)](https://ai.google.dev/)
 [![Federated Learning](https://img.shields.io/badge/Federated%20Learning-Flower%20%7C%20FedAvg%20(simulation)-green.svg)](https://flower.ai/)
 [![CI](https://github.com/AYSHA-GITT/skillbridge/actions/workflows/ci.yml/badge.svg)](https://github.com/AYSHA-GITT/skillbridge/actions/workflows/ci.yml)
-[![Backend tests](https://img.shields.io/badge/Backend%20tests-313%20passing%2C%202%20skipped%20(SQLite)-brightgreen.svg)](#9-experimental-validation--results)
+[![Backend tests](https://img.shields.io/badge/Backend%20tests-317%20passing%2C%202%20skipped%20(SQLite)-brightgreen.svg)](#9-experimental-validation--results)
 [![Frontend tests](https://img.shields.io/badge/Frontend%20tests-61%20passing-brightgreen.svg)](#9-experimental-validation--results)
 [![E2E](https://img.shields.io/badge/Live%20E2E%20checks-204%20pass%20%2F%200%20fail-brightgreen.svg)](#9-experimental-validation--results)
 
@@ -28,7 +28,7 @@ The platform also includes:
 - an **illustrative salary estimator** (Ridge regression, evaluated against a mean baseline);
 - a **federated-learning simulation** (FedAvg over four synthetic partitions with update clipping and Gaussian noise; no formal differential-privacy guarantee is claimed).
 
-The system is checked by 315 isolated backend tests (GitHub Actions CI is set up to run them on both SQLite and PostgreSQL 17), 61 frontend tests and a 204-check live end-to-end script. Password reset uses hashed, single-use, rate-limited tokens.
+The system is checked by 319 isolated backend tests (GitHub Actions CI is set up to run them on both SQLite and PostgreSQL 17), 61 frontend tests and a 204-check live end-to-end script. Password reset uses hashed, single-use, rate-limited tokens.
 
 > **Keywords:** Skill Verification, Skill Passport, Explainable Job Matching, Consent-Based Data Sharing, Applicant Tracking Systems, Retrieval-Augmented Generation (RAG), Adaptive Assessment, Federated Learning, Career Informatics, Responsible AI.
 
@@ -370,7 +370,7 @@ Four partitions of **synthetic** data (uniform random features, heuristic label)
 
 | Suite | Command | Scope | Result (2026-11-20) |
 |---|---|---|---|
-| Isolated backend unit/integration tests | `python -m unittest discover -s tests` | Temporary DB, fake job providers, no network: accuracy & integrity, job system, question bank, Skill Passport, Recruiter Portal, verification consistency and requests, roadmap navigation, password-reset security, SQLite locking, PostgreSQL compatibility, salary presentation | **315 tests: on SQLite (foreign keys enforced) 313 pass and the 2 PostgreSQL-only tests are skipped; on PostgreSQL 16 312 pass and the 3 SQLite-only tests are skipped** (2026-12-26). CI is set up to run the same suite on PostgreSQL 17 |
+| Isolated backend unit/integration tests | `python -m unittest discover -s tests` | Temporary DB, fake job providers, no network: accuracy & integrity, job system, question bank, Skill Passport, Recruiter Portal, verification consistency and requests, roadmap navigation, password-reset security, SQLite locking, PostgreSQL compatibility, salary presentation | **319 tests: on SQLite (foreign keys enforced) 317 pass and the 2 PostgreSQL-only tests are skipped; on PostgreSQL 16 316 pass and the 3 SQLite-only tests are skipped** (2026-12-26). CI is set up to run the same suite on PostgreSQL 17 |
 | Frontend unit tests | `npm test` | Routing and route guards, password-reset page and token handling, next steps / Add to Roadmap / verification-request UI, roadmap videos, salary screens and career comparison, API error messages (7 suites) | **61 passing** |
 | Production build | `npm ci && npm run build` | Clean install from the lock file | passes |
 | Migrations | `flask db upgrade` twice on an empty PostgreSQL DB + `flask db check` | Idempotency; models match the schema | clean |
@@ -378,7 +378,7 @@ Four partitions of **synthetic** data (uniform random features, heuristic label)
 | Password-reset end-to-end | scripted, real SMTP | Request, email, verify, reset, reuse, expiry, session sign-out | 19/19 |
 | Headless-browser walkthrough | Chrome, scripted | Student and recruiter flows through the real UI, including an application, the employer preview, a verification request and Add to Roadmap | 72/75 (the 3 flags were checker artefacts) |
 
-Growth of the isolated suite across the project: 77 → 87 → 93 → 110 → 162 → 170 → 173 → 182 → 211 → 229 → 239 → 241 → 251 → 299 → 315 tests.
+Growth of the isolated suite across the project: 77 → 87 → 93 → 110 → 162 → 170 → 173 → 182 → 211 → 229 → 239 → 241 → 251 → 299 → 315 → 319 tests.
 
 **Continuous integration** (`.github/workflows/ci.yml`, on every push and pull request to `main`): the backend suite on SQLite and on a PostgreSQL 17 service container, a clean install of the pinned `requirements.txt`, migrations on an empty PostgreSQL database, and the frontend `npm ci`, tests and production build. No secrets are used and nothing is deployed; Gemini is pointed at an unreachable address so tests never call it.
 
@@ -534,7 +534,7 @@ skillbridge/
 │   │   ├── verification_requests.py # Recruiter verification requests: rules, completion sync
 │   │   ├── password_reset.py       # Hashed single-use reset tokens, rate limits, email
 │   │   └── rate_limit.py, audit.py, job_alerts.py, badge_checker.py, progress_tracker.py
-│   └── tests/                      # Isolated suite (315 tests, temp DB or PostgreSQL, no network)
+│   └── tests/                      # Isolated suite (319 tests, temp DB or PostgreSQL, no network)
 ├── frontend/
 │   └── src/
 │       ├── pages/                  # 30 student/admin/public pages (incl. Forgot/Reset password)
@@ -582,7 +582,7 @@ npm start                                 # http://localhost:3000
 **Tests**
 ```powershell
 cd backend
-python -m unittest discover -s tests -v   # 315 isolated tests; dev data untouched
+python -m unittest discover -s tests -v   # 319 isolated tests; dev data untouched
 # same suite on PostgreSQL (database name must end in _test):
 #   SKILLBRIDGE_TEST_DATABASE_URL=postgresql://user:pass@localhost/skillbridge_test
 python e2e_check.py                       # live check; needs backend and frontend running

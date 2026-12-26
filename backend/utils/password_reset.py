@@ -14,6 +14,7 @@ import logging
 import os
 import secrets
 import smtplib
+import ssl
 import threading
 from datetime import datetime, timedelta, timezone
 from email.mime.multipart import MIMEMultipart
@@ -50,6 +51,11 @@ def password_problem(new_password, confirm_password):
         return f'Password must be at least {PASSWORD_MIN_LENGTH} characters long'
     if len(new_password) > PASSWORD_MAX_LENGTH:
         return f'Password must be at most {PASSWORD_MAX_LENGTH} characters long'
+    try:
+        new_password.encode('utf-8')
+        confirm_password.encode('utf-8')
+    except UnicodeEncodeError:
+        return 'Password contains characters that are not supported'
     if not hmac.compare_digest(new_password.encode('utf-8'), confirm_password.encode('utf-8')):
         return 'Passwords do not match'
     return None
@@ -103,13 +109,16 @@ def send_email(to_email: str, subject: str, text: str, html: str | None = None) 
     if html:
         msg.attach(MIMEText(html, 'html', 'utf-8'))
     try:
+        # Without an explicit context smtplib accepts any certificate, so an interceptor
+        # could read the mailbox password and the reset links.
+        context = ssl.create_default_context()
         if s['use_ssl']:
-            server = smtplib.SMTP_SSL(s['server'], s['port'], timeout=15)
+            server = smtplib.SMTP_SSL(s['server'], s['port'], timeout=15, context=context)
         else:
             server = smtplib.SMTP(s['server'], s['port'], timeout=15)
         with server:
             if s['use_tls'] and not s['use_ssl']:
-                server.starttls()
+                server.starttls(context=context)
             server.login(s['username'], s['password'])
             server.send_message(msg)
         return True, 'sent'

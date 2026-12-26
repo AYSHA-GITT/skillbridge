@@ -10,6 +10,7 @@ from tests.base import app, db, reset_db, make_student, login  # must be first
 import logging
 import os
 import re
+import ssl
 import unittest
 from datetime import timedelta
 from unittest import mock
@@ -320,6 +321,49 @@ class RolesAndSessionTests(ResetBase):
             for bad in (str(self.student_id), f'{self.student_id}:', f'{self.student_id}:deadbeef',
                         f'{self.admin_id}:{good.split(":")[1]}', 'abc:def', ''):
                 self.assertIsNone(load_user(bad), bad)
+
+
+class MalformedRequestTests(ResetBase):
+    """Input the web page never sends must be refused cleanly, not crash with a 500."""
+
+    def test_malformed_bodies_and_tokens_are_rejected(self):
+        client = app.test_client()
+        good = {'new_password': 'long-enough-1', 'confirm_password': 'long-enough-1'}
+        bodies = [[1], 'text', 5] + [{'token': t, **good} for t in (
+            None, 5, ['x'], {'a': 1}, 'short', 'A' * 5000, 'A' * 42 + chr(0), chr(0xD800) * 43, chr(0xE9) * 43)]
+        with mock.patch.dict(app.config, {'PROPAGATE_EXCEPTIONS': False, 'TESTING': False}):
+            for endpoint in ('verify_reset_token', 'reset_password'):
+                for body in bodies:
+                    with self.subTest(endpoint=endpoint, body=ascii(body)[:60]):
+                        self.assertEqual(client.post(f'/api/auth/{endpoint}', json=body).status_code, 400)
+            for body in ([1], 'text', 5, {'email': chr(0xD800) + '@test.com'}, {'email': 'a@test.com' + chr(10) + 'x'}):
+                with self.subTest(endpoint='forgot_password', body=ascii(body)[:60]):
+                    self.assertEqual(client.post('/api/auth/forgot_password', json=body).status_code, 400)
+
+    def test_password_that_cannot_be_encoded_is_refused(self):
+        self.assertIsNotNone(pr.password_problem(chr(0xD800) + 'abcdefgh', chr(0xD800) + 'abcdefgh'))
+        self.assertIsNone(pr.password_problem('p\u00e4ssw\u00f6rd-\u0928', 'p\u00e4ssw\u00f6rd-\u0928'))
+
+
+class MailEncryptionTests(unittest.TestCase):
+    """Without a verifying TLS context, smtplib accepts any certificate, so whoever intercepts
+    the connection receives the mailbox password and the reset links."""
+
+    def check_context(self, smtp_class, env, used):
+        settings = {'MAIL_SERVER': 'smtp.test', 'MAIL_USERNAME': 'u@test', 'MAIL_PASSWORD': 'p', 'MAIL_FROM': 'u@test', **env}
+        with mock.patch.dict(os.environ, settings), mock.patch.object(pr.smtplib, smtp_class) as smtp:
+            self.assertEqual(pr.send_email('to@test', 's', 't'), (True, 'sent'))
+            context = used(smtp).kwargs.get('context')
+        self.assertIsNotNone(context)
+        self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
+        self.assertTrue(context.check_hostname)
+
+    def test_starttls_checks_the_server_certificate(self):
+        self.check_context('SMTP', {'MAIL_PORT': '587', 'MAIL_USE_TLS': 'true', 'MAIL_USE_SSL': 'false'},
+                           lambda smtp: smtp.return_value.starttls.call_args)
+
+    def test_implicit_tls_checks_the_server_certificate(self):
+        self.check_context('SMTP_SSL', {'MAIL_PORT': '465', 'MAIL_USE_SSL': 'true'}, lambda smtp: smtp.call_args)
 
 
 class MailConfigTests(unittest.TestCase):

@@ -1,4 +1,5 @@
 import os
+import re
 import secrets
 from werkzeug.utils import secure_filename
 from flask import Blueprint, request, jsonify, send_from_directory, current_app
@@ -322,9 +323,18 @@ INVALID_LINK_MESSAGE = ('This password reset link is invalid, has expired or has
                         'Request a new link to continue.')
 
 
+_TOKEN_FORMAT = re.compile(r'[A-Za-z0-9_-]{20,128}')
+
+
+def _json_object():
+    """The request's JSON object; {} for anything else (a list, text, invalid JSON)."""
+    data = request.get_json(silent=True)
+    return data if isinstance(data, dict) else {}
+
+
 def _usable_token(raw_token):
     """Returns the PasswordResetToken row for a valid, unused, unexpired token, else None."""
-    if not isinstance(raw_token, str) or not (20 <= len(raw_token) <= 128):
+    if not isinstance(raw_token, str) or not _TOKEN_FORMAT.fullmatch(raw_token):
         return None
     record = PasswordResetToken.query.filter_by(token=pr.hash_token(raw_token)).first()
     if not record or record.used:
@@ -340,10 +350,10 @@ def _usable_token(raw_token):
 @auth_bp.route('/forgot_password', methods=['POST'])
 @rate_limited('forgot_password', FORGOT_IP_LIMIT, FORGOT_IP_WINDOW)
 def forgot_password():
-    data = request.get_json(silent=True) or {}
+    data = _json_object()
     email = str(data.get('email') or '').strip().lower()
 
-    if not email or '@' not in email or len(email) > 254:
+    if not email or '@' not in email or len(email) > 254 or not email.isprintable():
         return jsonify({'error': 'Please enter a valid email address'}), 400
 
     # Same response, status and (because mail is sent in the background) timing whether or
@@ -378,7 +388,7 @@ def forgot_password():
 def verify_reset_token():
     """Lets the reset page show "link expired" before the user types a password.
     POST with the token in the body, so it never appears in a URL or access log."""
-    data = request.get_json(silent=True) or {}
+    data = _json_object()
     record = _usable_token(data.get('token'))
     if not record:
         return jsonify({'valid': False, 'error': INVALID_LINK_MESSAGE}), 400
@@ -389,7 +399,7 @@ def verify_reset_token():
 @auth_bp.route('/reset_password', methods=['POST'])
 @rate_limited('reset_token', TOKEN_IP_LIMIT, TOKEN_IP_WINDOW)
 def reset_password():
-    data = request.get_json(silent=True) or {}
+    data = _json_object()
     raw_token = data.get('token')
     new_password = data.get('new_password')
     confirm_password = data.get('confirm_password')
