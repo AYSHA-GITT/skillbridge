@@ -33,7 +33,8 @@ def get_student_badges(student_id):
             'icon': 'TbFileCheck',
             'unlocked': resumes_count > 0,
             'progress': 100 if resumes_count > 0 else 0,
-            'unlocked_at': student.created_at.strftime('%Y-%m-%d') if resumes_count > 0 else None
+            # Older accounts have no creation date: keep the badge and leave the date empty
+            'unlocked_at': student.created_at.strftime('%Y-%m-%d') if resumes_count > 0 and student.created_at else None
         },
         {
             'id': 'first_quiz',

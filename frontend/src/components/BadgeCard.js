@@ -74,9 +74,9 @@ export default function BadgeCard({ badge }) {
             </div>
           )}
 
-          {isUnlocked && badge.unlocked_at && (
+          {isUnlocked && (
             <p className="text-[11px] text-white/30 mt-3">
-              Unlocked: {badge.unlocked_at}
+              Unlocked: {badge.unlocked_at || 'Date not available'}
             </p>
           )}
         </div>
